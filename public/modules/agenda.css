@@ -138,11 +138,22 @@
   font-variant-numeric: tabular-nums;
 }
 
-.agenda-day small {
-  min-height: 1.05rem;
-  color: inherit;
-  font-size: 0.72rem;
-  white-space: nowrap;
+.agenda-week-count {
+  display: grid;
+  place-items: center;
+  min-inline-size: 1.3rem;
+  block-size: 1.3rem;
+  padding-inline: 0.27rem;
+  border-radius: 1rem;
+  font-size: 0.77rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.agenda-week-count:not(:empty) {
+  color: var(--accent-dark);
+  background: var(--accent-soft);
 }
 
 .agenda-day[aria-pressed="true"] {
@@ -153,6 +164,10 @@
 
 .agenda-day[aria-pressed="true"] strong {
   color: #fff;
+}
+
+.agenda-day[aria-pressed="true"] .agenda-week-count:not(:empty) {
+  background: #fff;
 }
 
 .agenda-day-panel {
@@ -638,10 +653,6 @@
 
   .agenda-day strong {
     font-size: 1.08rem;
-  }
-
-  .agenda-day small {
-    font-size: 0.63rem;
   }
 
   .agenda-day-add,

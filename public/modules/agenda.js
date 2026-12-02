@@ -154,13 +154,14 @@ function eventList(date, ctx) {
 function weekStrip(date, ctx) {
   const start = startOfWeek(date)
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i))
+  const lessons = ctx.state.lessons.filter(lesson => lesson.status === 'scheduled' || lesson.status === 'completed')
   return `<div class="agenda-week-strip">${days.map(day => {
-    const count = ctx.state.lessons.filter(lesson => lesson.status === 'scheduled' && appearsOnDate(lesson, day)).length
+    const count = lessons.filter(lesson => appearsOnDate(lesson, day)).length
     const wording = count === 1 ? '1 aula' : `${count} aulas`
-    return `<button type="button" class="agenda-day" data-day="${day}" aria-pressed="${day === date}" aria-label="${e(dateLabel(day, longDate))}, ${wording}${day === ctx.today ? ', hoje' : ''}">
+    return `<button type="button" class="agenda-day" data-day="${day}" aria-pressed="${day === date}" title="${wording}" aria-label="${e(dateLabel(day, longDate))}, ${wording}${day === ctx.today ? ', hoje' : ''}">
       <span>${e(dateLabel(day, { weekday: 'short' }).replace('.', ''))}</span>
       <strong>${Number(day.slice(-2))}</strong>
-      <small class="agenda-week-count">${count ? wording : ''}</small>
+      <small class="agenda-week-count" aria-hidden="true">${count || ''}</small>
     </button>`
   }).join('')}</div>`
 }

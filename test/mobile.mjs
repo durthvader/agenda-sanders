@@ -152,6 +152,9 @@ try {
   assert.equal(lesson('09:00').subject, '');
   assert.equal(lesson('11:00').subject, 'Português');
   assert.equal(lesson('13:00').subject, 'História da arte');
+  const weekDay = (date) => main.locator('[data-day="' + date + '"]');
+  assert.equal(await weekDay(past).locator('.agenda-week-count').innerText(), '3');
+  assert.match(await weekDay(past).getAttribute('aria-label'), /, 3 aulas$/);
 
   await page.locator('.nav [data-view="pending"]').click();
   await main.getByRole('heading', { name: 'Aulas pendentes' }).waitFor();
@@ -197,6 +200,12 @@ try {
   assert.equal(original.replacementId, replacement.id);
   assert.equal(replacement.originalId, original.id);
   assert.equal(replacement.subject, 'História da arte');
+
+  await nav('Agenda').click();
+  assert.equal(await weekDay(past).locator('.agenda-week-count').innerText(), '1');
+  assert.match(await weekDay(past).getAttribute('aria-label'), /, 1 aula$/);
+  const adjacent = addDays(past, new Date(past + 'T12:00:00Z').getUTCDay() === 0 ? -1 : 1);
+  assert.equal(await weekDay(adjacent).locator('.agenda-week-count').innerText(), '');
 
   await nav('Cobranças').click();
   await main.getByRole('heading', { name: 'Cobranças' }).waitFor();
@@ -284,6 +293,8 @@ try {
 
   await nav('Agenda').click();
   await main.getByRole('heading', { name: 'Agenda', exact: true }).waitFor();
+  await main.locator('[data-jump]').fill(past);
+  assert.equal(await weekDay(past).locator('.agenda-week-count').innerText(), '2');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   await page.screenshot({ path: join(report, 'agenda-celular.png'), fullPage: true });
   await page.locator('.mobile-actions [data-logout]').click();
