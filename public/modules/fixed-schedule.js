@@ -136,28 +136,6 @@ function proposedConflicts(state, selected, data) {
   })
 }
 
-function freeRanges(state, day, entries) {
-  const busy = entries.flatMap(({ segment }) => {
-    const start = minutes(segment.time)
-    const end = start + segment.duration
-    if (segment.weekday === day) return [[start, Math.min(end, 1440)]]
-    if ((segment.weekday + 1) % 7 === day && end > 1440) return [[0, end - 1440]]
-    return []
-  }).sort((a, b) => a[0] - b[0])
-  return state.settings.availability.filter(slot => slot.day === day).flatMap(slot => {
-    let start = minutes(slot.start)
-    const end = minutes(slot.end)
-    const free = []
-    for (const [from, to] of busy) {
-      if (to <= start || from >= end) continue
-      if (from > start) free.push([start, Math.min(from, end)])
-      start = Math.max(start, to)
-    }
-    if (start < end) free.push([start, end])
-    return free
-  })
-}
-
 function dayEvents(entries, day) {
   const events = entries.flatMap(entry => {
     const start = minutes(entry.segment.time)
@@ -187,7 +165,7 @@ function dayEvents(entries, day) {
   return events
 }
 
-function weeklyCalendar(ctx, entries, active) {
+function weeklyCalendar(ctx, entries) {
   const events = days.map((_, day) => dayEvents(entries, day))
   const ranges = ctx.state.settings.availability.map(slot => [minutes(slot.start), minutes(slot.end)])
   for (const day of events) for (const event of day) ranges.push([event.start, event.end])
@@ -206,7 +184,6 @@ function weeklyCalendar(ctx, entries, active) {
         return `<span data-top-px="${position}"${index === 0 ? ' class="first"' : index === (end - start) / 60 ? ' class="last"' : ''}>${e(hour)}</span>`
       }).join('')}</div>
       ${days.map((day, dayIndex) => {
-        const free = freeRanges(ctx.state, dayIndex, active)
         const slots = ctx.state.settings.availability.filter(slot => slot.day === dayIndex)
         return `<div class="fixed-day-column" data-grid-column="${dayIndex + 2}" aria-label="${e(day)}">
           ${slots.map(slot => `<div class="fixed-availability" data-top-px="${offset(minutes(slot.start))}" data-height-px="${offset(minutes(slot.end)) - offset(minutes(slot.start))}"></div>`).join('')}
@@ -219,8 +196,7 @@ function weeklyCalendar(ctx, entries, active) {
               <span class="fixed-compact-name">${e(student?.name?.trim().split(/\s+/)[0] || 'Aluno')}</span>
               ${to - from <= 30 ? `<span class="fixed-slot-detail">${e(clock(from))} · ${e(student?.name || 'Aluno')}</span>` : `<strong class="fixed-slot-detail">${e(clock(from))} – ${e(clock(to))}</strong><span class="fixed-slot-detail">${e(student?.name || 'Aluno')}</span><small class="fixed-slot-detail">${e(detail)}</small>`}</button>`
           }).join('')}
-        </div>
-        <div class="fixed-free" data-grid-column="${dayIndex + 2}"><span>Disponível</span>${free.length ? free.map(([from, to]) => `<small>${e(clock(from))} – ${e(clock(to))}</small>`).join('') : '<small>Sem faixa livre</small>'}</div>`
+        </div>`
       }).join('')}
     </div>
   </div>`
@@ -241,24 +217,20 @@ export function renderFixedSchedule(root, ctx) {
         (lesson.date > ctx.today || (lesson.date === ctx.today && lesson.time > ctx.localTime))),
       ended: Boolean(series.endDate < reference || (series.endedOn && (series.endedOn <= reference || series.endedOn <= series.startDate))) }
   })
-  const active = entries.filter(entry => !entry.ended)
   const pastSemester = selectedSemester < currentSemester
   const visible = entries.filter(entry => !entry.ended || pastSemester || showEnded)
   root.innerHTML = `
-    <div class="page-actions page-create-actions fixed-actions"><button class="btn subtle" type="button" data-back-agenda>Voltar à agenda</button><button class="btn subtle" type="button" data-fixed-fullscreen aria-pressed="${expanded}">${expanded ? 'Sair da tela cheia' : 'Tela cheia'}</button><button class="btn primary" type="button" data-add-fixed>Nova aula fixa</button></div>
+    <div class="page-actions page-create-actions fixed-actions"><button class="btn subtle" type="button" data-back-agenda>Voltar à agenda</button>${visible.length || expanded ? `<button class="btn subtle" type="button" data-fixed-fullscreen aria-pressed="${expanded}">${expanded ? 'Sair da tela cheia' : 'Tela cheia'}</button>` : ''}<button class="btn primary" type="button" data-add-fixed>Nova aula fixa</button></div>
     <section class="card fixed-intro">
       <label class="field">Semestre<select data-semester>${options.map(key => `<option value="${e(key)}" ${key === selectedSemester ? 'selected' : ''}>${e(semesterName(key))}</option>`).join('')}</select></label>
     </section>
-    ${visible.length ? '' : `<p class="empty">${records.length ? 'Nenhum horário fixo ativo neste semestre.' : 'Nenhuma aula fixa neste semestre.'}</p>`}
     ${!pastSemester && entries.some(entry => entry.ended) ? `<label class="checkbox-label fixed-show-ended"><input type="checkbox" data-show-ended ${showEnded ? 'checked' : ''}> Mostrar horários encerrados</label>` : ''}
-    <div class="fixed-guide"><p class="muted">Horários livres são estimativas. Confira a agenda.</p>
-      <details><summary>Como ler a escala</summary><p class="muted">A área clara mostra a disponibilidade atual; a cinza fica fora dela. A escala não considera aulas avulsas, exceções, datas de início ou fim, mudanças futuras nem deslocamentos.</p></details>
-    </div>
-    <p class="muted fixed-swipe-hint">Deslize para ver os dias →</p>
-    ${weeklyCalendar(ctx, visible, active)}`
+    ${visible.length ? weeklyCalendar(ctx, visible) : ''}`
   const grid = root.querySelector('.fixed-week')
-  grid.style.setProperty('--fixed-height', grid.dataset.calendarHeight + 'px')
-  grid.style.setProperty('--fixed-hour', grid.dataset.hourHeight + 'px')
+  if (grid) {
+    grid.style.setProperty('--fixed-height', grid.dataset.calendarHeight + 'px')
+    grid.style.setProperty('--fixed-hour', grid.dataset.hourHeight + 'px')
+  }
   root.querySelectorAll('[data-grid-column]').forEach(element => { element.style.gridColumn = element.dataset.gridColumn })
   root.querySelectorAll('[data-top-px]').forEach(element => { element.style.top = element.dataset.topPx + 'px' })
   root.querySelectorAll('[data-height-px]').forEach(element => { element.style.height = element.dataset.heightPx + 'px' })
@@ -266,7 +238,7 @@ export function renderFixedSchedule(root, ctx) {
   root.querySelectorAll('[data-width-percent]').forEach(element => { element.style.width = element.dataset.widthPercent + '%' })
   requestAnimationFrame(fitCalendar)
   root.querySelector('[data-back-agenda]').onclick = () => ctx.navigate('agenda')
-  root.querySelector('[data-fixed-fullscreen]').onclick = toggleFixedFullscreen
+  root.querySelector('[data-fixed-fullscreen]')?.addEventListener('click', toggleFixedFullscreen)
   root.querySelector('[data-add-fixed]').onclick = () => ctx.navigate('agenda', { newFixed: '1' })
   root.querySelector('[data-semester]').onchange = event => { selectedSemester = event.target.value; ctx.redraw() }
   root.querySelector('[data-show-ended]')?.addEventListener('change', event => { showEnded = event.target.checked; ctx.redraw() })

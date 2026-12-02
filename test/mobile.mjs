@@ -1492,6 +1492,9 @@ try {
   await page.reload();
   await nav('Agenda').click();
   await main.locator('[data-fixed-schedule]').click();
+  assert.equal(await main.locator('.fixed-week').count(), 0);
+  assert.equal(await main.locator('[data-fixed-fullscreen]').count(), 0);
+  assert.doesNotMatch(await main.innerText(), /Nenhuma aula fixa|Horários livres|Como ler a escala/);
   await main.locator('[data-add-fixed]').click();
   const fixedYear = Number(today.slice(0, 4));
   const nextSemesterStart = Number(today.slice(5, 7)) <= 6 ? `${fixedYear}-07-01` : `${fixedYear + 1}-01-01`;
@@ -1526,7 +1529,14 @@ try {
   });
   assert.equal(timelineGeometry.height, 48);
   assert.equal(timelineGeometry.top, timelineGeometry.expectedTop);
-  assert.equal(await main.locator('.fixed-scroll').evaluate(element => element.scrollWidth > element.clientWidth), true);
+  assert.equal(await main.locator('.fixed-scroll').evaluate(element => element.scrollWidth <= element.clientWidth), true);
+  assert.equal(await main.locator('.fixed-day-heading').count(), 7);
+  assert.equal(await main.locator('.fixed-free').count(), 0);
+  await page.evaluate(() => window.scrollTo(0, document.querySelector('.fixed-week').getBoundingClientRect().top + window.scrollY + 30));
+  assert.equal(await page.locator('.sidebar').evaluate(element => {
+    const box = element.getBoundingClientRect();
+    return element.contains(document.elementFromPoint(box.left + 20, box.top + 10));
+  }), true);
   // A alternativa sem Fullscreen API mantém a escala utilizável no iPhone.
   await page.evaluate(() => {
     window.previousFullscreenDescriptor = Object.getOwnPropertyDescriptor(document.documentElement, 'requestFullscreen');
