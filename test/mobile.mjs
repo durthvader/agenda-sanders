@@ -71,6 +71,19 @@ try {
   assert.ok(ready, log);
   assert.equal((await fetch(origin + '/api/export')).status, 401);
   assert.equal((await fetch(origin + '/api/login', { method: 'POST', headers: { Origin: 'https://example.invalid' } })).status, 403);
+  const manifestResponse = await fetch(origin + '/manifest.webmanifest');
+  assert.equal(manifestResponse.status, 200);
+  const manifest = await manifestResponse.json();
+  assert.equal(manifest.display, 'standalone');
+  assert.equal(manifest.start_url, '/#agenda');
+  for (const [size, path] of [[192, '/icons/icon-192.png'], [512, '/icons/icon-512.png'], [180, '/icons/apple-touch-icon.png']]) {
+    const icon = await fetch(origin + path);
+    assert.equal(icon.status, 200);
+    const png = Buffer.from(await icon.arrayBuffer());
+    assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    assert.equal(png.readUInt32BE(16), size);
+    assert.equal(png.readUInt32BE(20), size);
+  }
 
   browser = browserChannel === 'webkit'
     ? await webkit.launch({ headless: true })
