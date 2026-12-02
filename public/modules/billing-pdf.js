@@ -168,7 +168,7 @@ export function createBillingPdf(JsPDF, { payer, issuedOn, items, pix }) {
   const multipleStudents = summary.students.length > 1;
   const hasPayments = summary.paidCents > 0;
   const rows = [...items].sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || "")));
-  doc.setProperties({ title: "Relatório de aulas", author: "Mel Sanders", subject: "Aulas particulares" });
+  doc.setProperties({ title: "Relatório de aulas", author: "Melissa Sanders", subject: "Aulas particulares" });
 
   function typography(size, tone = color.ink, weight = "normal", family = "helvetica") {
     doc.setFont(family, weight);
@@ -189,7 +189,7 @@ export function createBillingPdf(JsPDF, { payer, issuedOn, items, pix }) {
     doc.text("MS", 23, 22.8, { align: "center" });
 
     typography(12, color.ink, "bold");
-    doc.text("Mel Sanders", 33, 19.5);
+    doc.text("Melissa Sanders", 33, 19.5);
     typography(9.3, color.muted);
     doc.text("Aulas particulares", 33, 25);
     doc.text("Emissão", page.right, 19.5, { align: "right" });
@@ -387,7 +387,7 @@ export function createBillingPdf(JsPDF, { payer, issuedOn, items, pix }) {
     doc.setPage(index);
     rule(278);
     typography(8.4, color.muted);
-    doc.text("Mel Sanders  ·  Aulas particulares", page.left, 283.6);
+    doc.text("Melissa Sanders  ·  Aulas particulares", page.left, 283.6);
     doc.text("Página " + index + " de " + pageCount, page.right, 283.6, { align: "right" });
   }
   return doc;
