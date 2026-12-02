@@ -1,5 +1,5 @@
 import { renderAgenda } from './modules/agenda.js';
-import { renderStudents } from './modules/students.js';
+import { renderStudents, resetStudentsView } from './modules/students.js';
 import { financeNavCounts, renderLessons, renderBilling, renderReceipts, renderInsights } from './modules/operations.js';
 import { renderSettings } from './modules/settings.js';
 import { leaveFixedFullscreen, renderFixedSchedule } from './modules/fixed-schedule.js';
@@ -46,6 +46,7 @@ function readRoute() {
 }
 
 function navigate(view, params = {}) {
+  if (view === 'students') resetStudentsView();
   const query = new URLSearchParams(params).toString();
   const hash = '#' + view + (query ? '?' + query : '');
   if (hash !== location.hash) history.pushState(null, '', hash);
@@ -282,6 +283,7 @@ app.querySelector('[data-skip-content]').addEventListener('click', (event) => {
 });
 window.addEventListener('popstate', () => {
   route = readRoute();
+  if (route.view === 'students') resetStudentsView();
   focusView(render());
 });
 window.addEventListener('pageshow', (event) => {

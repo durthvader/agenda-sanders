@@ -143,6 +143,33 @@ try {
   assert.equal(await page.evaluate(() => document.activeElement.id), 'view');
   assert.equal(new URL(page.url()).hash, initialHash);
 
+  // Cada item do menu abre a lista principal, inclusive sem pendências.
+  await nav('Aulas').click();
+  assert.equal(await main.locator('[data-lessons-tab="review"]').getAttribute('aria-current'), 'page');
+  await main.locator('[data-lessons-tab="history"]').click();
+  assert.equal(await main.locator('[data-lessons-tab="history"]').getAttribute('aria-current'), 'page');
+  await nav('Aulas').click();
+  assert.equal(await main.locator('[data-lessons-tab="review"]').getAttribute('aria-current'), 'page');
+  for (const name of ['Cobrar', 'Receber']) {
+    await nav(name).click();
+    assert.equal(await main.locator('[data-finance-tab="queue"]').getAttribute('aria-current'), 'page');
+    await main.locator('[data-finance-tab="history"]').click();
+    assert.equal(await main.locator('[data-finance-tab="history"]').getAttribute('aria-current'), 'page');
+    await nav(name).click();
+    assert.equal(await main.locator('[data-finance-tab="queue"]').getAttribute('aria-current'), 'page');
+  }
+  await nav('Alunos').click();
+  await main.locator('[data-filter="inactive"]').click();
+  await main.locator('[data-find-student]').fill('Busca anterior');
+  await nav('Alunos').click();
+  assert.equal(await main.locator('[data-filter="active"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await main.locator('[data-find-student]').inputValue(), '');
+  await main.locator('[data-filter="all"]').click();
+  await nav('Agenda').click();
+  await nav('Alunos').click();
+  assert.equal(await main.locator('[data-filter="active"]').getAttribute('aria-pressed'), 'true');
+  await nav('Agenda').click();
+
   const toolbar = main.locator('.agenda-calendar .agenda-toolbar');
   const createActions = main.locator('.page-actions.page-create-actions');
   const newLesson = createActions.getByRole('button', { name: 'Nova aula', exact: true });

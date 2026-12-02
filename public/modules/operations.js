@@ -387,7 +387,7 @@ export function renderLessons(root, ctx) {
   let tab = ctx.params?.tab;
   if (linked && linked.status !== "scheduled") tab = "history";
   else if (linked && toConfirm(linked)) tab = "review";
-  else if (tab !== "history" && tab !== "review") tab = ctx.state.lessons.some(toConfirm) ? "review" : "history";
+  else if (tab !== "history" && tab !== "review") tab = "review";
 
   const pageSize = 30;
   let limit = pageSize;

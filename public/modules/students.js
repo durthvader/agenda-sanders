@@ -4,6 +4,11 @@ import { phoneActions, phoneField, updatePhoneField } from './phone-actions.js'
 let filter = 'active'
 let search = ''
 
+export function resetStudentsView() {
+  filter = 'active'
+  search = ''
+}
+
 const shortDate = { day: 'numeric', month: 'short', year: 'numeric' }
 const historyDate = { day: '2-digit', month: '2-digit' }
 const historyMonth = { month: 'long', year: 'numeric' }
