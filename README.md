@@ -62,32 +62,26 @@ npx wrangler d1 execute agenda-sanders-restaurada --remote --command 'SELECT col
 
 Compare as contagens e a revisão com a cópia escolhida. Depois de validar a restauração, use o nome e o identificador do banco restaurado na configuração do Worker e publique. Preserve o banco original até confirmar que os dados aparecem corretamente. O Time Travel do D1 restaura o banco no lugar. O histórico disponível é de sete dias no Workers Free e 30 dias no Workers Paid. [Time Travel no D1](https://developers.cloudflare.com/d1/reference/time-travel/)
 
-## Publicar no Cloudflare
+## Publicação no Cloudflare
 
-1. Entre no Cloudflare pelo Wrangler e confira se a conta tem acesso ao Workers e ao D1.
+O endereço de produção é [agenda.melsanders.workers.dev](https://agenda.melsanders.workers.dev/). A conta gratuita **Agenda Sanders** reúne o Worker `agenda` e o banco `agenda-sanders`. O Cloudflare informou que `sanders` estava indisponível e registrou `melsanders`. [Endereços `workers.dev`](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/)
 
-   ```powershell
-   npx wrangler login --scopes account:read user:read pages:write workers:write workers_scripts:write d1:write
-   npx wrangler whoami
-   npx wrangler d1 list
-   ```
+Para atualizar a versão existente, autentique o Wrangler na conta do projeto e rode `npm run deploy`. O comando verifica a compilação, aplica as migrações pendentes e publica o Worker. O Cloudflare preserva o segredo `AGENDA_KEY_HASH` em novas publicações. [Segredos do Cloudflare Workers](https://developers.cloudflare.com/workers/configuration/secrets/)
 
-2. Na primeira publicação, crie o banco e copie o `database_id` retornado para a entrada `DB` de `wrangler.json`. Para usar um banco existente, confira primeiro o nome, o identificador e a conta.
+### Chave de produção
 
-   ```powershell
-   npx wrangler d1 create agenda-sanders --update-config=false
-   npm run deploy
-   ```
+O Windows guarda a chave inicial criptografada no perfil local em `%LOCALAPPDATA%\AgendaSanders\chave-mel.dpapi`. Para copiá-la no mesmo perfil, rode no PowerShell e cole no campo **Chave de acesso** da agenda.
 
-3. Gere uma chave própria para a Mel no ambiente publicado. Guarde a chave original e forneça apenas o hash quando o Wrangler pedir o valor de `AGENDA_KEY_HASH`. Enquanto o Worker estiver sem esse segredo, a API mantém o acesso aos dados fechado. [Segredos do Cloudflare Workers](https://developers.cloudflare.com/workers/configuration/secrets/)
+```powershell
+$arquivo = Join-Path $env:LOCALAPPDATA 'AgendaSanders\chave-mel.dpapi'
+$chave = Get-Content -LiteralPath $arquivo | ConvertTo-SecureString
+[Net.NetworkCredential]::new('', $chave).Password | Set-Clipboard
+```
 
-   ```powershell
-   node -e "const c=require('node:crypto'); const key=c.randomBytes(32).toString('base64url'); console.log('Chave da Mel: '+key); console.log('Hash para o Wrangler: '+c.createHash('sha256').update(key).digest('hex'));"
-   npx wrangler secret put AGENDA_KEY_HASH
-   ```
+Para trocar a chave, gere outro valor aleatório de 32 bytes, guarde-o em um gerenciador de senhas e envie o hash SHA-256 para `npx wrangler secret put AGENDA_KEY_HASH`. A troca encerra as sessões abertas.
 
-4. Abra o endereço que o Wrangler retornar. Confira se a API recusa pedidos sem sessão e faça um login com a chave da Mel antes de cadastrar dados reais. Nas próximas versões, `npm run deploy` verifica a compilação, aplica as migrações pendentes e publica o Worker.
+### Publicar em outra conta
 
-Um endereço `workers.dev` segue o formato `<worker>.<subdomínio-da-conta>.workers.dev`. Para usar `agenda.sanders.workers.dev`, a conta precisa usar o subdomínio `sanders` e o Worker precisa ter o nome `agenda`. O endereço sugerido respondeu HTTP 404 na verificação inicial. A disponibilidade da combinação depende da conta autenticada. [Endereços `workers.dev`](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/)
+Use o `account_id` da nova conta em `wrangler.json`. Crie um banco D1, copie o `database_id` para a entrada `DB` e aplique as migrações com `npx wrangler d1 migrations apply DB --remote`. Registre o subdomínio da conta, configure a chave de produção e publique. Para incluir o segredo na primeira publicação, use `wrangler deploy --secrets-file` com um arquivo temporário fora do repositório contendo apenas o hash. [Criar uma conta gratuita adicional](https://developers.cloudflare.com/fundamentals/account/create-account/) · [Enviar segredos junto com o código](https://developers.cloudflare.com/workers/configuration/secrets/#upload-secrets-alongside-code)
 
-O projeto pode usar o Workers Free dentro das cotas da conta. A Cloudflare informa 100 mil requisições por dia e 10 ms de CPU por requisição no Workers Free. No D1 Free, o limite é de 500 MB por banco, com 5 milhões de linhas lidas e 100 mil gravadas por dia na conta. Confira as cotas da conta antes da primeira publicação. [Limites do Workers](https://developers.cloudflare.com/workers/platform/limits/) · [Limites do D1](https://developers.cloudflare.com/d1/platform/limits/) · [Preços do D1](https://developers.cloudflare.com/d1/platform/pricing/)
+O Workers Free inclui 100 mil requisições por dia e 10 ms de CPU por requisição. No D1 Free, o limite é de 500 MB por banco, com 5 milhões de linhas lidas e 100 mil gravadas por dia na conta. [Limites do Workers](https://developers.cloudflare.com/workers/platform/limits/) · [Limites do D1](https://developers.cloudflare.com/d1/platform/limits/) · [Preços do D1](https://developers.cloudflare.com/d1/platform/pricing/)

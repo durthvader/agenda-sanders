@@ -1,6 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "agenda-sanders",
+  "name": "agenda",
+  "account_id": "1ea941cb66110d6c8c0faf63759dd5f4",
   "main": "src/worker.mjs",
   "compatibility_date": "2026-11-20",
   "workers_dev": true,
@@ -11,6 +12,6 @@
     "run_worker_first": ["/api/*", "/", "/index.html"]
   },
   "d1_databases": [
-    { "binding": "DB", "database_name": "agenda-sanders", "database_id": "00000000-0000-0000-0000-000000000001", "migrations_dir": "migrations" }
+    { "binding": "DB", "database_name": "agenda-sanders", "database_id": "1e330795-ff19-4ec1-96ce-99518af68c7f", "migrations_dir": "migrations" }
   ]
 }
