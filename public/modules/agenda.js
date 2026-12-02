@@ -100,7 +100,7 @@ function freeIntervals(date, ctx) {
 }
 
 function mapsLink(address) {
-  return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(address)
+  return 'https://waze.com/ul?q=' + encodeURIComponent(address) + '&navigate=yes'
 }
 
 const mapPin = '<i class="glyph agenda-map-pin" aria-hidden="true"></i>'
@@ -139,7 +139,7 @@ function lessonRow(lesson, ctx, date) {
       <div class="agenda-event-actions">
         ${statusBadge(lesson, ctx)}
         ${inDaySchedule(lesson) && lesson.address && lesson.location !== 'online' ? `<a class="agenda-map" href="${e(mapsLink(lesson.address))}"
-          target="_blank" rel="noopener noreferrer" aria-label="Ver no mapa" title="Ver no mapa">${mapPin}</a>` : ''}
+          target="_blank" rel="noopener noreferrer" aria-label="Abrir no Waze" title="Abrir no Waze">${mapPin}</a>` : ''}
       </div>
     </li>`
 }
@@ -395,7 +395,7 @@ function showLesson(ctx, lesson) {
   const student = ctx.state.students.find(item => item.id === lesson.studentId)
   const location = lesson.location === 'online' ? 'Aula online' : lesson.address || 'Aula presencial'
   const address = lesson.address && lesson.location !== 'online' ? `<a class="agenda-address" href="${e(mapsLink(lesson.address))}"
-    target="_blank" rel="noopener noreferrer" title="Ver no mapa">${mapPin}<span>${e(location)}</span></a>` : e(location)
+    target="_blank" rel="noopener noreferrer" title="Abrir no Waze">${mapPin}<span>${e(location)}</span></a>` : e(location)
   const edit = isUpcoming(lesson, ctx)
   const pending = lesson.status === 'scheduled' && !edit
   const action = edit

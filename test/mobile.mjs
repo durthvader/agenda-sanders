@@ -444,9 +444,11 @@ try {
     await mapLink.tap();
     assert.equal(await mapLink.getAttribute('data-test-map-tapped'), 'true');
   };
-  const mapLink = firstLessonCard.getByRole('link', { name: 'Ver no mapa', exact: true });
+  const mapLink = firstLessonCard.getByRole('link', { name: 'Abrir no Waze', exact: true });
   const mapHref = await mapLink.getAttribute('href');
-  assert.equal(new URL(mapHref).searchParams.get('query'), alternateAddress);
+  assert.equal(new URL(mapHref).origin + new URL(mapHref).pathname, 'https://waze.com/ul');
+  assert.equal(new URL(mapHref).searchParams.get('q'), alternateAddress);
+  assert.equal(new URL(mapHref).searchParams.get('navigate'), 'yes');
   await tapMapLink(mapLink);
   assert.equal(await lessonDetails.count(), 0);
 
