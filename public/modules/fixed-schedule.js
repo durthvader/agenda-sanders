@@ -267,7 +267,7 @@ function openSeries(ctx, { series, segment, student, ended, hasUpcoming }) {
       ${student?.active === false ? '<p class="notice">Este aluno está inativo.</p>' : ''}
       ${!ended && series.endDate >= ctx.today && !hasUpcoming ? '<p class="notice">Não há próximas aulas vinculadas a este horário. Confira a agenda antes de reservar novamente.</p>' : ''}
       ${history}
-      ${editable ? '<div class="actions"><button type="button" class="btn subtle" data-stop>Encerrar horário</button><button type="button" class="btn primary" data-edit>Editar horário fixo</button></div>' : '<p class="muted">Este horário está disponível para consulta.</p>'}
+      ${editable ? '<div class="actions"><button type="button" class="btn subtle" data-stop>Encerrar horário fixo</button><button type="button" class="btn primary" data-edit>Editar horário fixo</button></div>' : '<p class="muted">Este horário está disponível para consulta.</p>'}
     </div>`)
   dialog.querySelector('[data-edit]')?.addEventListener('click', () => editSeries(ctx, series, dialog))
   dialog.querySelector('[data-stop]')?.addEventListener('click', () => stopSeries(ctx, series, dialog))
@@ -329,7 +329,7 @@ function editSeries(ctx, series, parent) {
 function stopSeries(ctx, series, parent) {
   const from = ctx.today > series.startDate ? ctx.today : series.startDate
   const dialog = ctx.dialog('Encerrar horário fixo', `
-    <form class="stack"><p>O horário deixará de aparecer como ativo neste semestre a partir da data escolhida. O histórico será mantido. Outros semestres não serão alterados.</p>
+    <form class="stack"><p>O horário fixo será encerrado para todas as semanas a partir da data escolhida, até o fim deste semestre. Para alterar apenas uma aula, use a Agenda.</p>
       <label class="field">A partir de<input type="date" name="from" min="${e(from)}" max="${e(series.endedOn ? addDays(series.endedOn, -1) : series.endDate)}" value="${e(from)}" required></label>
       <label class="field">Próximas aulas<select name="removeFuture"><option value="false">Manter na agenda</option><option value="true">Excluir aulas futuras elegíveis</option></select></label>
       <p class="muted">Aulas com resultado, cobrança, pagamento ou alteradas individualmente serão preservadas.</p>
@@ -345,7 +345,7 @@ function stopSeries(ctx, series, parent) {
     const count = candidates.length
     if (data.removeFuture) data.expectedIds = candidates.map(lesson => lesson.id)
     confirmWrite(ctx, [dialog, parent], { title: 'Confirmar encerramento', action: 'fixed.stop', data,
-      description: data.removeFuture ? `${count} ${count === 1 ? 'aula futura será excluída' : 'aulas futuras serão excluídas'}. As exceções e o histórico serão preservados.` : 'As próximas aulas permanecerão na agenda. O horário será encerrado na escala.',
+      description: data.removeFuture ? `O horário fixo será encerrado a partir de ${shortDate(data.from)} até o fim do semestre. ${count} ${count === 1 ? 'aula futura será excluída' : 'aulas futuras serão excluídas'}. As exceções e o histórico serão preservados.` : `O horário fixo será encerrado a partir de ${shortDate(data.from)} até o fim do semestre. As próximas aulas permanecerão na agenda.`,
       details: data.removeFuture ? candidates.map(lesson => `${shortDate(lesson.date)} às ${lesson.time}`) : [],
       message: result => result.removed ? `Horário encerrado. ${result.removed} ${result.removed === 1 ? 'aula excluída' : 'aulas excluídas'}.` : 'Horário encerrado.' })
   }

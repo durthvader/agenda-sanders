@@ -25,6 +25,19 @@ test('aula fixa cria ocorrências vinculadas dentro do semestre e marca o aluno'
   assert.deepEqual(state, before)
 })
 
+test('excluir ou cancelar uma aula não encerra o horário semanal nem desmarca o aluno fixo', () => {
+  const { state, student, create, run } = setup()
+  const { lessons } = create()
+  const seriesBefore = structuredClone(state.fixedSeries[0])
+  run('lesson.delete', { id: lessons[0].id })
+  run('lesson.resolve', { id: lessons[1].id, status: 'cancelled', cancelledBy: 'student' })
+  assert.deepEqual(state.fixedSeries[0], seriesBefore)
+  assert.equal(student.isFixed, true)
+  assert.equal(state.lessons.some(lesson => lesson.id === lessons[0].id), false)
+  assert.equal(state.lessons.find(lesson => lesson.id === lessons[1].id).status, 'cancelled')
+  assert.equal(state.lessons.filter(lesson => lesson.fixedSeriesId === seriesBefore.id && lesson.status === 'scheduled').length, 2)
+})
+
 test('edição preserva histórico e exceções individuais e só muda aulas futuras elegíveis', () => {
   const { state, run, create, edit } = setup()
   const { lessons } = create()
