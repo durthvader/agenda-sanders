@@ -7,6 +7,7 @@ import { insightSeries } from "./insight-series.js";
 import { bindTrendPanel, trendPanel } from "./insight-trend.js";
 import { breakdownPanels } from "./insight-breakdowns.js";
 import { calculateLessonCharge } from "./tariffs.js";
+import { billingMessage } from "./billing-message.js";
 
 const statusLabels = {
   completed: "Realizada",
@@ -567,7 +568,6 @@ async function openStatement(items, ctx, builder, onChanged) {
     : ctx.state.students.find((item) => item.id === studentId);
   const sameRecipient = items.every((item) => (item.payerContactId ?? null) === (payerContactId ?? null));
   const whatsapp = sameRecipient ? phoneLinks(recipient?.phone).whatsapp : "";
-  const chatUrl = whatsapp && whatsapp + "?text=" + encodeURIComponent("Olá! Segue o relatório das aulas do período.");
   const reportItems = items.map(({
     date, time, studentId, student, subject, status, duration, actualDuration,
     chargeCents, paidCents, balanceCents,
@@ -576,6 +576,8 @@ async function openStatement(items, ctx, builder, onChanged) {
     chargeCents, paidCents, balanceCents,
   }));
   const { balanceCents, periodStart, periodEnd } = billingReportSummary(reportItems);
+  const message = billingMessage({ recipient: payer, student, periodStart, periodEnd, balanceCents });
+  const chatUrl = whatsapp && whatsapp + "?text=" + encodeURIComponent(message);
   const pix = balanceCents > 0 ? ctx.state.settings.pix : null;
   const dates = chargeDateOptions(periodStart, periodEnd);
   const period = dateLabel(periodStart, dates) + (periodStart === periodEnd ? "" : " a " + dateLabel(periodEnd, dates));
@@ -607,9 +609,10 @@ async function openStatement(items, ctx, builder, onChanged) {
       <p class="muted" data-pdf-status role="status">Preparando PDF…</p>
       <div class="actions statement-actions">
         ${chatUrl ? `<a class="btn subtle statement-whatsapp" data-whatsapp-report href="${e(chatUrl)}" target="_blank" rel="noopener noreferrer" hidden>Baixar e abrir WhatsApp</a>` : ""}
-        <button class="btn subtle" data-share type="button" hidden>Compartilhar PDF</button>
+        <button class="btn subtle" data-share type="button" hidden>Compartilhar mensagem e PDF</button>
         <a class="btn subtle" data-download hidden>Baixar PDF</a>
       </div>
+      <p class="muted" data-share-hint hidden>Ao compartilhar, escolha o WhatsApp e depois ${e(payer)}. Confira se a mensagem acompanhou o PDF.</p>
       <form class="stack billing-mark-sent">
         <p class="muted" data-send-guide role="status">Depois de enviar o PDF, registre o envio aqui.</p>
         <p class="form-error" role="alert" tabindex="-1" data-error hidden></p>
@@ -630,7 +633,7 @@ async function openStatement(items, ctx, builder, onChanged) {
     onChanged,
   });
 
-  if (!await prepareBillingPdf(dialog, { payer, issuedOn: ctx.today, items: reportItems, pix, balanceCents })) return;
+  if (!await prepareBillingPdf(dialog, { payer, issuedOn: ctx.today, items: reportItems, pix, balanceCents, shareText: message })) return;
   if (!dialog.open) return;
   const chat = dialog.querySelector("[data-whatsapp-report]");
   if (chat) {

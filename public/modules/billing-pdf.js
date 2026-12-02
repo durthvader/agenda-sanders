@@ -57,7 +57,7 @@ export function loadBillingPdf() {
   return libraryPromise;
 }
 
-export async function prepareBillingPdf(dialog, { payer, issuedOn, items, pix, balanceCents }) {
+export async function prepareBillingPdf(dialog, { payer, issuedOn, items, pix, balanceCents, shareText }) {
   const status = dialog.querySelector("[data-pdf-status]");
   try {
     const code = buildPixPayload(pix, balanceCents);
@@ -77,9 +77,11 @@ export async function prepareBillingPdf(dialog, { payer, issuedOn, items, pix, b
     }
 
     const share = dialog.querySelector("[data-share]");
-    const sharing = { files: [file], title: "Relatório de aulas" };
+    const sharing = { files: [file], title: "Relatório de aulas", ...(shareText ? { text: shareText } : {}) };
     if (typeof navigator.share === "function" && navigator.canShare?.({ files: [file] })) {
       share.hidden = false;
+      const hint = dialog.querySelector("[data-share-hint]");
+      if (hint) hint.hidden = false;
       share.addEventListener("click", async () => {
         try {
           await navigator.share(sharing);

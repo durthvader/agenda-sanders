@@ -768,6 +768,16 @@ try {
 
   await nav('Cobrar').click();
   const beforePreview = await apiState();
+  await page.evaluate(() => {
+    window.previousShareDescriptors = {
+      share: Object.getOwnPropertyDescriptor(navigator, 'share'),
+      canShare: Object.getOwnPropertyDescriptor(navigator, 'canShare'),
+    };
+    Object.defineProperty(navigator, 'canShare', { configurable: true, value: ({ files }) => files?.length === 1 });
+    Object.defineProperty(navigator, 'share', { configurable: true, value: async ({ files, text }) => {
+      window.sharedBillingReport = { name: files[0].name, header: await files[0].slice(0, 5).text(), text };
+    } });
+  });
   await openReport();
   await reviewReport.click();
   await reportPreview.locator('[data-download]').waitFor();
@@ -781,7 +791,21 @@ try {
   const whatsapp = reportPreview.getByRole('link', { name: 'Baixar e abrir WhatsApp', exact: true });
   const chatUrl = new URL(await whatsapp.getAttribute('href'));
   assert.equal(chatUrl.origin + chatUrl.pathname, 'https://wa.me/5585912340001');
-  assert.equal(chatUrl.searchParams.get('text'), 'Olá! Segue o relatório das aulas do período.');
+  const message = chatUrl.searchParams.get('text');
+  assert.match(message, /^Olá, João Exemplo! Tudo bem\?/);
+  assert.match(message, /aulas de Ana Exemplo/);
+  assert.match(message, /R\$ 270,00/);
+  assert.match(message, /\d{2}\/\d{2}\/\d{4}/);
+  assert.match(message, /Obrigada!\nMelissa$/);
+  await reportPreview.getByRole('button', { name: 'Compartilhar mensagem e PDF', exact: true }).click();
+  await page.waitForFunction(() => window.sharedBillingReport);
+  assert.deepEqual(await page.evaluate(() => window.sharedBillingReport), {
+    name: 'agenda-sanders-relatorio-de-aulas-' + today + '.pdf', header: '%PDF-', text: message,
+  });
+  await page.evaluate(() => Object.defineProperty(navigator, 'share', { configurable: true, value: async () => { throw new DOMException('Cancelado', 'AbortError'); } }));
+  await reportPreview.getByRole('button', { name: 'Compartilhar mensagem e PDF', exact: true }).click();
+  assert.equal(await reportPreview.locator('[data-pdf-status]').innerText(), '');
+  assert.equal((await apiState()).revision, beforePreview.revision);
   await context.route('https://wa.me/**', route => route.fulfill({ body: 'Conversa de teste' }));
   const [reportDownload, chatPage] = await Promise.all([
     page.waitForEvent('download'), context.waitForEvent('page'), whatsapp.click()
@@ -793,6 +817,22 @@ try {
   assert.equal((await apiState()).revision, beforePreview.revision);
   await backToReport();
   await closeReport();
+  await page.evaluate(() => Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => false }));
+  await openReport();
+  await reviewReport.click();
+  await reportPreview.locator('[data-download]').waitFor();
+  assert.equal(await reportPreview.getByRole('button', { name: 'Compartilhar mensagem e PDF', exact: true }).count(), 0);
+  assert.equal(await reportPreview.getByRole('link', { name: 'Baixar e abrir WhatsApp', exact: true }).isVisible(), true);
+  await backToReport();
+  await closeReport();
+  await page.evaluate(() => {
+    for (const name of ['share', 'canShare']) {
+      const descriptor = window.previousShareDescriptors[name];
+      if (descriptor) Object.defineProperty(navigator, name, descriptor);
+      else delete navigator[name];
+    }
+    delete window.previousShareDescriptors;
+  });
 
   await nav('Alunos').click();
   await main.getByRole('button', { name: 'Editar ficha' }).click();
