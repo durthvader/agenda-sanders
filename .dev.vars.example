@@ -1,0 +1,2 @@
+# Use uma chave aleatória forte. Consulte o README.
+AGENDA_KEY_HASH=COLE_AQUI_O_SHA256_EM_HEXADECIMAL

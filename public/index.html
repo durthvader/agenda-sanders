@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3f7f4">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="description" content="Agenda de aulas particulares de Mel Sanders">
+  <title>Agenda Sanders</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <section id="login" class="login" hidden>
+    <div class="login-card">
+      <div class="brand"><span class="brand-icon" aria-hidden="true"></span><span>Agenda Sanders</span></div>
+      <h1>Entre na sua agenda</h1>
+      <p class="muted">Acesse seus horários, alunos e cobranças.</p>
+      <form id="login-form" class="stack">
+        <label class="field">Chave de acesso<input name="key" type="password" autocomplete="current-password" required></label>
+        <p class="form-error" data-error role="alert" hidden></p>
+        <button class="btn primary" type="submit">Entrar</button>
+      </form>
+    </div>
+  </section>
+  <div id="loading" class="loading" role="status">Abrindo a agenda…</div>
+  <div id="app" class="shell" hidden>
+    <aside class="sidebar">
+      <a href="#agenda" data-view="agenda" class="brand">
+        <span class="brand-icon" aria-hidden="true"></span><span>Agenda Sanders<small>Aulas particulares</small></span>
+      </a>
+      <nav class="nav" aria-label="Menu principal">
+        <a href="#agenda" data-view="agenda" class="nav-link"><i class="glyph glyph-calendar" aria-hidden="true"></i>Agenda</a>
+        <a href="#students" data-view="students" class="nav-link"><i class="glyph glyph-people" aria-hidden="true"></i>Alunos</a>
+        <a href="#pending" data-view="pending" class="nav-link"><i class="glyph glyph-time" aria-hidden="true"></i>Pendências <span class="nav-count" hidden></span></a>
+        <a href="#billing" data-view="billing" class="nav-link"><i class="glyph glyph-paper" aria-hidden="true"></i>Cobranças</a>
+        <a href="#insights" data-view="insights" class="nav-link"><i class="glyph glyph-chart" aria-hidden="true"></i>Indicadores</a>
+      </nav>
+      <a href="#settings" data-view="settings" class="settings-link nav-link"><i class="glyph glyph-settings" aria-hidden="true"></i>Ajustes</a>
+      <div class="profile">
+        <span class="avatar" aria-hidden="true">MS</span>
+        <span>Mel Sanders <small>Professora</small></span>
+        <button type="button" data-logout class="logout-link">Sair</button>
+      </div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <a href="#agenda" data-view="agenda" class="brand mobile-brand"><span class="brand-icon" aria-hidden="true"></span>Agenda Sanders</a>
+        <time class="header-date"></time>
+        <div class="mobile-actions">
+          <a href="#settings" data-view="settings" class="icon-btn" aria-label="Ajustes"><i class="glyph glyph-settings" aria-hidden="true"></i></a>
+          <button type="button" data-logout class="logout-link">Sair</button>
+        </div>
+      </header>
+      <main id="view" class="workspace-main"></main>
+    </div>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

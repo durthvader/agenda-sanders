@@ -1,0 +1,26 @@
+{
+  "name": "agenda-sanders",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node scripts/assets.mjs",
+    "predev": "npm run build && wrangler d1 migrations apply DB --local",
+    "dev": "wrangler dev --ip 127.0.0.1",
+    "test": "node --test test/*.test.mjs",
+    "check": "npm run build && npm test && wrangler deploy --dry-run",
+    "deploy": "npm run check && wrangler d1 migrations apply DB --remote && wrangler deploy",
+    "test:mobile": "npm run build && node test/mobile.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/manrope": "5.2.8",
+    "jspdf": "4.2.1"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.2",
+    "wrangler": "4.170.0"
+  }
+}

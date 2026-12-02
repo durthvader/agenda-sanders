@@ -1,0 +1,479 @@
+.resolution-form [hidden],
+.dialog-body [data-share][hidden],
+.dialog-body [data-download][hidden],
+.dialog-body [data-preview][hidden],
+.settings-form [hidden] {
+  display: none !important;
+}
+
+.operation-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.operation-row h2,
+.operation-row p,
+.operation-main p {
+  margin: 0;
+}
+
+.operation-main {
+  display: grid;
+  gap: .2rem;
+  min-width: 0;
+}
+
+.operation-time {
+  font-size: .88rem;
+  font-weight: 650;
+  color: var(--accent);
+}
+
+.operation-main,
+.operation-row > div,
+.billing-lesson > div {
+  overflow-wrap: anywhere;
+}
+
+.operation-side {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  justify-content: end;
+}
+
+.operation-history {
+  margin-top: 1rem;
+}
+
+.operation-history summary,
+.payment-history summary,
+.pdf-preview summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.operation-list {
+  margin: .8rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.operation-list .list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .8rem;
+  border-top: 1px solid var(--line);
+  padding: .65rem 0;
+}
+
+.operation-list .list-row p {
+  margin: .2rem 0 0;
+}
+
+.form-fields,
+.tariff-window {
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.form-error {
+  margin: 0;
+  color: var(--danger, #ac2435);
+  font-size: .9rem;
+}
+
+.form-error:empty,
+[data-pdf-status]:empty {
+  display: none;
+}
+
+.adjustment-actions,
+.statement-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+}
+
+.checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: .55rem;
+  cursor: pointer;
+  font-size: .92rem;
+  font-weight: 550;
+}
+
+.checkbox-label input,
+.billing-lesson input {
+  inline-size: 1.15rem;
+  block-size: 1.15rem;
+  flex: none;
+  accent-color: var(--accent);
+}
+
+.billing-metrics,
+.insight-metrics {
+  display: grid;
+  gap: .75rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.insight-metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.metric {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: start;
+  justify-content: start;
+  gap: .2rem;
+}
+
+.metric > strong {
+  font-size: clamp(1.2rem, 3vw, 1.75rem);
+  line-height: 1.25;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.metric-note {
+  font-size: .88rem;
+}
+
+.billing-controls,
+.insight-period {
+  margin: .85rem 0;
+}
+
+.billing-controls .billing-filters {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.statement-controls {
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding-top: .8rem;
+  margin-top: .85rem;
+}
+
+.billing-group .card-head {
+  margin-bottom: .7rem;
+}
+
+.billing-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .92rem;
+}
+
+.billing-table th,
+.billing-table td {
+  text-align: left;
+  padding: .65rem .5rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.billing-table thead th {
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.billing-table td[data-title],
+.billing-table thead th:not(:first-child) {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.billing-table tr:last-child td,
+.billing-table tbody tr:last-child th {
+  border-bottom: 0;
+}
+
+.billing-table .billing-action {
+  text-align: right;
+}
+
+.billing-table .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.billing-lesson {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+}
+
+.billing-lesson span {
+  display: block;
+  font-size: .87rem;
+  font-weight: 400;
+  margin-top: .15rem;
+}
+
+.statement-list {
+  max-height: min(45vh, 24rem);
+  overflow-y: auto;
+}
+
+.statement-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .65rem;
+  background: var(--accent-soft);
+  border-radius: .6rem;
+  padding: .7rem .85rem;
+}
+
+.statement-total strong {
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.pdf-preview {
+  margin: .75rem 0;
+}
+
+.pdf-preview iframe {
+  display: block;
+  width: 100%;
+  min-height: 14rem;
+  height: min(52vh, 25rem);
+  margin-top: .6rem;
+  border: 1px solid var(--line);
+  border-radius: .45rem;
+}
+
+.insight-period {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .75rem;
+}
+
+.insight-period .field-grid {
+  width: min(26rem, 100%);
+}
+
+.insight-period [data-error] {
+  width: 100%;
+}
+
+.insight-ranks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .75rem;
+  margin-top: .85rem;
+}
+
+.rank-card h2 {
+  margin: 0 0 .8rem;
+  font-size: 1.08rem;
+}
+
+.ranking {
+  display: grid;
+  gap: .8rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ranking li div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .7rem;
+  overflow-wrap: anywhere;
+}
+
+.ranking progress {
+  display: block;
+  margin-top: .25rem;
+  width: 100%;
+  height: .48rem;
+  appearance: none;
+  border: 0;
+  border-radius: .5rem;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.ranking progress::-webkit-progress-bar {
+  background: var(--accent-soft);
+  border-radius: .5rem;
+}
+
+.ranking progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: .5rem;
+}
+
+.ranking progress::-moz-progress-bar {
+  background: var(--accent);
+  border-radius: .5rem;
+}
+
+.settings-card .card-head h2,
+.settings-card .card-head p,
+.settings-backup h2,
+.settings-backup p {
+  margin: 0;
+}
+
+.settings-card .card-head,
+.settings-backup h2 {
+  margin-bottom: .4rem;
+}
+
+.timezone-field {
+  max-width: 25rem;
+}
+
+.settings-row {
+  display: grid;
+  align-items: end;
+  gap: .65rem;
+  padding: .7rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.slot-row {
+  grid-template-columns: minmax(8rem, 1.4fr) repeat(2, minmax(0, 1fr)) auto;
+}
+
+.tariff-row {
+  grid-template-columns: 1.5fr 1.25fr minmax(5rem, .7fr) auto;
+}
+
+.holiday-row {
+  grid-template-columns: minmax(8rem, 1fr) 2fr auto;
+}
+
+.midnight-option,
+.tariff-window {
+  grid-column: 1 / -1;
+}
+
+.settings-add {
+  margin-top: .5rem;
+}
+
+.settings-save {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .6rem;
+}
+
+.settings-backup {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .7rem;
+  margin-top: 1rem;
+}
+
+@media (max-width: 720px) {
+  .insight-ranks,
+  .billing-controls .billing-filters {
+    grid-template-columns: 1fr;
+  }
+
+  .operation-row:not(.list-row) {
+    flex-wrap: wrap;
+  }
+
+  .billing-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .billing-table,
+  .billing-table tbody {
+    display: block;
+  }
+
+  .billing-table tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: .5rem;
+    row-gap: .35rem;
+    padding: .75rem 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .billing-table th,
+  .billing-table td {
+    padding: 0;
+    border: 0;
+  }
+
+  .billing-table th,
+  .billing-table .billing-action {
+    grid-column: 1 / -1;
+  }
+
+  .billing-table td[data-title] {
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .billing-table td[data-title]::before {
+    display: block;
+    content: attr(data-title);
+    color: var(--muted);
+    font-size: .84rem;
+  }
+
+  .billing-table .billing-action {
+    margin-top: .25rem;
+  }
+}
+
+@media (max-width: 540px) {
+  .insight-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .slot-row,
+  .tariff-row,
+  .holiday-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .slot-row > :first-child,
+  .tariff-row > :first-child {
+    grid-column: 1 / -1;
+  }
+
+  .holiday-row .settings-remove {
+    justify-self: start;
+  }
+
+  .settings-save {
+    align-items: start;
+    flex-direction: column;
+  }
+}

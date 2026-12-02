@@ -1,0 +1,631 @@
+.agenda-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) minmax(16rem, 1fr);
+  align-items: start;
+  gap: 1.15rem;
+}
+
+.agenda-calendar,
+.agenda-sidecard {
+  min-width: 0;
+}
+
+.agenda-sidebar {
+  display: grid;
+  gap: 1.15rem;
+}
+
+.agenda-cal-header,
+.agenda-cal-controls,
+.agenda-day-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.agenda-cal-date h2,
+.agenda-sidecard h2,
+.agenda-day-heading h3 {
+  margin: 0;
+}
+
+.agenda-cal-date h2::first-letter,
+.agenda-day-heading h3::first-letter {
+  text-transform: uppercase;
+}
+
+.agenda-cal-date > span,
+.agenda-date-picker,
+.agenda-side-date,
+.agenda-event-time > span,
+.agenda-event-main > span,
+.agenda-upcoming span,
+.student-history-list span,
+.student-card-contact > span,
+.agenda-lesson-detail > div > span {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.agenda-nav,
+.agenda-date-picker,
+.agenda-day-heading > div {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.agenda-nav .agenda-arrow {
+  font-size: 1.4rem;
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  padding-inline: 0;
+  line-height: 1;
+}
+
+.agenda-today {
+  min-width: 3.8rem;
+}
+
+.agenda-cal-controls {
+  margin: 1rem 0 0.9rem;
+}
+
+.agenda-date-picker input {
+  max-width: 10rem;
+  min-height: 2.5rem;
+  padding-block: 0.25rem;
+}
+
+.agenda-segment {
+  display: inline-flex;
+  gap: 0.2rem;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 85%, var(--accent-soft));
+  border-radius: 0.65rem;
+  padding: 0.2rem;
+}
+
+.agenda-segment button {
+  background: transparent;
+  color: var(--muted);
+  border: 0;
+  padding: 0.45rem 0.6rem;
+  border-radius: 0.48rem;
+  font-size: 0.875rem;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.agenda-segment button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.agenda-week-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.35rem;
+}
+
+.agenda-day {
+  padding: 0.46rem 0.12rem;
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  background: var(--surface);
+  color: var(--muted);
+  display: grid;
+  justify-items: center;
+  gap: 0.15rem;
+  cursor: pointer;
+}
+
+.agenda-day:hover {
+  border-color: var(--accent);
+}
+
+.agenda-day span {
+  font-size: 0.875rem;
+  text-transform: capitalize;
+}
+
+.agenda-day strong {
+  color: var(--ink);
+  font-size: 1.23rem;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.agenda-day small {
+  min-height: 1.05rem;
+  color: inherit;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.agenda-day[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #eef8f3;
+}
+
+.agenda-day[aria-pressed="true"] strong {
+  color: #fff;
+}
+
+.agenda-day-panel {
+  margin-top: 1.1rem;
+  border-top: 1px solid var(--line);
+  padding-top: 1.1rem;
+}
+
+.agenda-day-heading {
+  margin-bottom: 0.7rem;
+}
+
+.agenda-day-heading > div {
+  flex-wrap: wrap;
+}
+
+.agenda-day-heading h3,
+.student-form-section h3,
+.student-history h3 {
+  font-size: 1rem;
+  font-weight: 750;
+}
+
+.agenda-day-add,
+.student-card-actions .btn {
+  font-size: 0.875rem;
+}
+
+.agenda-events,
+.agenda-upcoming,
+.students-list,
+.student-history-list,
+.student-detail ul {
+  padding: 0;
+  list-style: none;
+  margin: 0;
+}
+
+.agenda-events {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.agenda-event {
+  display: grid;
+  grid-template-columns: 3.35rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.7rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  padding: 0.7rem 0.8rem;
+}
+
+.agenda-block {
+  background: color-mix(in srgb, var(--line) 22%, var(--surface));
+}
+
+.agenda-event-time,
+.agenda-event-main,
+.agenda-event-actions,
+.student-card-name {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.agenda-event-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.agenda-text-btn {
+  text-align: left;
+  appearance: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-weight: 720;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  justify-self: start;
+}
+
+.agenda-text-btn:hover {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.agenda-status {
+  align-self: center;
+  justify-self: end;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.agenda-status.is-completed,
+.agenda-status.is-active {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.agenda-status.is-pending {
+  color: #6e4b07;
+  background: #fbefcc;
+}
+
+.agenda-status.is-cancelled,
+.agenda-status.is-no-show {
+  color: #7b383c;
+  background: #f9e8e8;
+}
+
+.agenda-map {
+  font-size: 0.85rem;
+  color: var(--accent);
+  text-align: right;
+}
+
+.agenda-event-main .agenda-series {
+  font-size: 0.8rem;
+}
+
+.agenda-side-date {
+  margin: 0.2rem 0 0.55rem;
+}
+
+.agenda-slots {
+  display: grid;
+  gap: 0.38rem;
+}
+
+.agenda-slot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.5rem 0.66rem;
+  border: 1px solid transparent;
+  border-radius: 0.6rem;
+  background: var(--accent-soft);
+  color: var(--accent);
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.agenda-slot:hover {
+  border-color: var(--accent);
+}
+
+.agenda-cal-header .icon-btn:focus-visible,
+.agenda-day:focus-visible,
+.agenda-segment button:focus-visible,
+.agenda-slot:focus-visible,
+.agenda-text-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.agenda-upcoming li,
+.student-history-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.64rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.agenda-upcoming li:last-child,
+.student-history-list li:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.agenda-upcoming li > span {
+  white-space: nowrap;
+}
+
+.agenda-estimate {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.35rem 0.75rem;
+  align-items: center;
+  flex-wrap: wrap;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: 0.7rem;
+  padding: 0.62rem 0.85rem;
+}
+
+.agenda-estimate strong {
+  font-size: 1.2rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.agenda-estimate small:not(:empty) {
+  flex-basis: 100%;
+  font-size: 0.83rem;
+}
+
+.agenda-estimate small:empty {
+  display: none;
+}
+
+.agenda-form-warning {
+  margin: 0;
+}
+
+.agenda-lesson-detail {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 0.75rem;
+}
+
+.agenda-lesson-detail > .badge,
+.agenda-lesson-detail > .badge + div {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.agenda-lesson-detail p {
+  margin: 0.1rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.agenda-detail-actions,
+.agenda-form-actions,
+.student-detail + .student-history {
+  margin-top: 0.8rem;
+}
+
+.agenda-exceptions,
+.student-new-contact {
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  padding: 0.55rem 0.7rem;
+}
+
+.agenda-exceptions summary,
+.student-new-contact summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 680;
+}
+
+.agenda-check-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7.75rem, 1fr));
+  gap: 0.4rem;
+  margin-top: 0.55rem;
+}
+
+.agenda-check-grid label,
+.student-contact-list label {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.agenda-check-grid input,
+.student-contact-list input {
+  min-height: 0;
+  width: 1.05rem;
+  height: 1.05rem;
+  accent-color: var(--accent);
+}
+
+.students-filter {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  gap: 1rem;
+  margin-bottom: 1.1rem;
+}
+
+.students-filter > .field {
+  flex: 1 1 auto;
+  max-width: 24rem;
+}
+
+.students-filter button > span {
+  opacity: 0.8;
+  margin-inline-start: 0.16rem;
+}
+
+.students-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr));
+  gap: 0.9rem;
+}
+
+.student-card {
+  min-width: 0;
+  display: grid;
+  gap: 0.82rem;
+  align-content: space-between;
+}
+
+.student-card-top {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: start;
+  gap: 0.7rem;
+}
+
+.student-avatar {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 740;
+  border-radius: 0.73rem;
+}
+
+.student-card-name > .muted {
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.student-card-contact {
+  display: grid;
+  gap: 0.1rem;
+  margin: 0;
+}
+
+.student-card-actions {
+  align-self: end;
+}
+
+.student-form-section {
+  border-top: 1px solid var(--line);
+  padding-top: 0.75rem;
+}
+
+.student-form-section h3,
+.student-history h3 {
+  margin: 0 0 0.55rem;
+}
+
+.student-contact-picker {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 0.62rem;
+  padding: 0.5rem 0.7rem;
+  margin: 0;
+}
+
+.student-contact-picker legend {
+  padding-inline: 0.25rem;
+}
+
+.student-contact-picker .muted {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.student-contact-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
+  gap: 0.36rem 0.55rem;
+  max-height: 11rem;
+  overflow: auto;
+}
+
+.student-contact-list label {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  font-weight: 550;
+}
+
+.student-contact-list small {
+  display: block;
+  color: var(--muted);
+}
+
+.student-new-contact {
+  margin-top: 0.62rem;
+}
+
+.student-new-contact .field-grid {
+  margin: 0.75rem 0;
+}
+
+.student-history-list li > div {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.student-history-list li > div:nth-child(2) {
+  text-align: right;
+}
+
+@media (max-width: 56rem) {
+  .agenda-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .agenda-sidebar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 38rem) {
+  .agenda-cal-date h2 {
+    font-size: 1.125rem;
+  }
+
+  .agenda-week-strip {
+    gap: 0.22rem;
+  }
+
+  .agenda-day {
+    border-radius: 0.5rem;
+    min-height: 3.4rem;
+  }
+
+  .agenda-day strong {
+    font-size: 1.08rem;
+  }
+
+  .agenda-day small {
+    font-size: 0.63rem;
+  }
+
+  .agenda-day-add,
+  .agenda-date-picker > span {
+    display: none;
+  }
+
+  .agenda-event {
+    padding: 0.55rem 0.6rem;
+    grid-template-columns: 2.8rem minmax(0, 1fr) auto;
+    gap: 0.48rem;
+  }
+
+  .agenda-today {
+    min-width: auto;
+  }
+
+  .agenda-sidebar,
+  .agenda-lesson-detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .students-filter {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .students-filter .agenda-segment {
+    align-self: start;
+  }
+
+  .student-card-actions > .btn,
+  .agenda-head-actions > .btn {
+    flex: 1 1 auto;
+  }
+}
+
+.agenda-midnight {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.875rem;
+}
+
+.agenda-check-grid {
+  max-height: 11rem;
+  overflow: auto;
+}
