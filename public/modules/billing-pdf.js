@@ -6,14 +6,14 @@ const dateFormat = new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC" });
 const page = { left: 17, right: 193, bottom: 270 };
 const width = page.right - page.left;
 const color = {
-  ink: "#172C25",
-  muted: "#475C53",
-  green: "#164436",
-  greenDark: "#103D31",
+  ink: "#2F2439",
+  muted: "#62596C",
+  accent: "#6B537F",
+  accentDark: "#514062",
   gold: "#B38754",
-  border: "#D9E2DA",
-  paper: "#F3F6F3",
-  stripe: "#F8FAF8",
+  border: "#E2D9EA",
+  paper: "#F3EDF8",
+  stripe: "#FAF7FC",
   white: "#FFFFFF",
 };
 const statusLabels = {
@@ -183,7 +183,7 @@ export function createBillingPdf(JsPDF, { payer, issuedOn, items, pix }) {
   }
 
   function masthead() {
-    doc.setFillColor(color.greenDark);
+    doc.setFillColor(color.accentDark);
     doc.roundedRect(page.left, 15, 12, 12, 2, 2, "F");
     typography(12, color.white, "bold", "times");
     doc.text("MS", 23, 22.8, { align: "center" });
@@ -231,9 +231,9 @@ export function createBillingPdf(JsPDF, { payer, issuedOn, items, pix }) {
     doc.roundedRect(page.left, y, width, height, 2, 2, "FD");
 
     if (!hasPayments) {
-      typography(11, color.green, "bold");
+      typography(11, color.accent, "bold");
       doc.text("Valor a pagar", 23, y + 12.8);
-      typography(23, color.greenDark, "bold");
+      typography(23, color.accentDark, "bold");
       doc.text(money(summary.balanceCents), 187, y + 14.4, { align: "right" });
       return y + height;
     }
@@ -241,10 +241,10 @@ export function createBillingPdf(JsPDF, { payer, issuedOn, items, pix }) {
     doc.line(102, y + 5, 102, y + 22);
 
     const settled = summary.chargeCents > 0 && summary.balanceCents === 0;
-    typography(10, color.green, "bold");
+    typography(10, color.accent, "bold");
     doc.text(settled ? "Situação do pagamento" : "Valor a pagar", 23, y + 9);
     const amount = settled ? "Tudo pago" : money(summary.balanceCents);
-    typography(23, color.greenDark, "bold");
+    typography(23, color.accentDark, "bold");
     const measured = doc.getTextWidth(amount);
     if (measured > 72) doc.setFontSize(23 * 72 / measured);
     doc.text(amount, 23, y + 20);
@@ -262,7 +262,7 @@ export function createBillingPdf(JsPDF, { payer, issuedOn, items, pix }) {
   function pixPayment(y) {
     const qrSize = 38;
     const textWidth = pix.qr ? width - qrSize - 12 : width - 4;
-    typography(14, color.greenDark, "bold", "times");
+    typography(14, color.accentDark, "bold", "times");
     doc.text("Pague com Pix", page.left, y + 5);
     let line = y + 11;
     if (pix.qr) {
@@ -286,7 +286,7 @@ export function createBillingPdf(JsPDF, { payer, issuedOn, items, pix }) {
   function tableHeader(y) {
     doc.setFillColor(color.paper);
     doc.roundedRect(page.left, y, width, 8.6, 1.45, 1.45, "F");
-    typography(9.3, color.greenDark, "bold");
+    typography(9.3, color.accentDark, "bold");
     doc.text("Aula", 21, y + 5.55);
     if (hasPayments) {
       doc.text("Valor", columns.charge, y + 5.55, { align: "right" });
@@ -364,7 +364,7 @@ export function createBillingPdf(JsPDF, { payer, issuedOn, items, pix }) {
       doc.text(money(item.chargeCents), columns.charge, top, { align: "right" });
       doc.text(money(item.paidCents), columns.paid, top, { align: "right" });
     }
-    typography(10.1, color.greenDark, "bold");
+    typography(10.1, color.accentDark, "bold");
     doc.text(money(item.balanceCents), columns.balance, top, { align: "right" });
 
     rule(y + row.height);

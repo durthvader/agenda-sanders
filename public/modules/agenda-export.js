@@ -39,7 +39,7 @@ export async function downloadAgendaExcel() {
     showGridLines: false,
     data: [
       columns.map(({ label }) => ({
-        value: label, fontWeight: "bold", backgroundColor: "#114835", textColor: "#FFFFFF",
+        value: label, fontWeight: "bold", backgroundColor: "#514062", textColor: "#FFFFFF",
       })),
       ...rows.map(row => row.map((value, index) => {
         if (typeof value === "string") return { value, type: String, format: "@" };

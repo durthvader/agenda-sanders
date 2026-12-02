@@ -130,7 +130,7 @@
 
 .insight-hour-chart {
   --hour-plot-height: 5rem;
-  --meter-fill: #315c68;
+  --meter-fill: #7b7090;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   column-gap: .5rem;

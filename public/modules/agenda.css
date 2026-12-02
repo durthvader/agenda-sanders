@@ -134,7 +134,7 @@
   border-radius: .65rem;
   background: var(--surface);
   color: var(--ink);
-  box-shadow: 0 5px 18px #12382524;
+  box-shadow: 0 5px 18px var(--overlay-shadow);
 }
 
 .agenda-month-picker {
@@ -344,8 +344,8 @@
 }
 
 .agenda-month-day[aria-current="date"]:not([aria-pressed="true"]) {
-  background: #dceee3;
-  border-color: #84a892;
+  background: var(--accent-soft);
+  border-color: var(--control-line);
   color: var(--accent-dark);
 }
 
