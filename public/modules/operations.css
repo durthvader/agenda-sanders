@@ -130,7 +130,7 @@
 
 .lesson-history-filter,
 .student-search {
-  width: min(100%, 23rem);
+  width: min(100%, 12rem);
   margin-bottom: .85rem;
 }
 
@@ -206,9 +206,9 @@
 
 .finance-controls {
   display: grid;
-  grid-template-columns: minmax(0, 23rem) auto;
+  grid-template-columns: minmax(0, 12rem) minmax(0, 1fr);
   justify-content: space-between;
-  align-items: end;
+  align-items: start;
   gap: .65rem 1rem;
   margin-bottom: .85rem;
 }
@@ -219,6 +219,7 @@
 
 .finance-total {
   display: grid;
+  justify-self: end;
   gap: .15rem;
   min-width: 0;
   margin-bottom: .1rem;
@@ -944,18 +945,8 @@
 
 @media (max-width: 900px) {
   .section-tabs,
-  .lesson-history-filter,
-  .student-search,
   .card.insight-period {
     width: 100%;
-  }
-
-  .finance-controls {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .finance-controls > .field:only-child {
-    grid-column: 1 / -1;
   }
 
   .settings-save:has([data-list-draft]:not([hidden])) {

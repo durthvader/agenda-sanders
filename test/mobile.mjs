@@ -157,6 +157,12 @@ try {
   assert.equal(new URL(page.url()).hash, initialHash);
 
   // Cada item do menu abre a lista principal, inclusive sem pendências.
+  const searchGeometry = async selector => main.locator(selector).evaluate(input => {
+    const box = input.getBoundingClientRect();
+    const tabs = document.querySelector('.section-tabs').getBoundingClientRect();
+    return { left: box.left - tabs.left, width: box.width, height: box.height, gap: box.top - tabs.bottom };
+  });
+  let financeSearchGeometry;
   await nav('Aulas').click();
   assert.equal(await main.locator('[data-lessons-tab="review"]').getAttribute('aria-current'), 'page');
   await main.locator('[data-lessons-tab="history"]').click();
@@ -166,12 +172,17 @@ try {
   for (const name of ['Cobrar', 'Receber']) {
     await nav(name).click();
     assert.equal(await main.locator('[data-finance-tab="queue"]').getAttribute('aria-current'), 'page');
+    const queueSearchGeometry = await searchGeometry('[data-finance-search]');
+    if (financeSearchGeometry) assert.deepEqual(queueSearchGeometry, financeSearchGeometry);
+    else financeSearchGeometry = queueSearchGeometry;
     await main.locator('[data-finance-tab="history"]').click();
     assert.equal(await main.locator('[data-finance-tab="history"]').getAttribute('aria-current'), 'page');
+    assert.deepEqual(await searchGeometry('[data-finance-search]'), queueSearchGeometry);
     await nav(name).click();
     assert.equal(await main.locator('[data-finance-tab="queue"]').getAttribute('aria-current'), 'page');
   }
   await nav('Alunos').click();
+  assert.deepEqual(await searchGeometry('[data-find-student]'), financeSearchGeometry);
   await main.locator('[data-filter="inactive"]').click();
   await main.locator('[data-find-student]').fill('Busca anterior');
   await nav('Alunos').click();
@@ -654,6 +665,7 @@ try {
   await historyTab.click();
   assert.equal(await main.locator('[data-confirm]').first().isVisible(), false);
   const historyStudent = main.locator('[data-history-student]');
+  assert.deepEqual(await searchGeometry('[data-history-student]'), financeSearchGeometry);
   await historyStudent.fill('Aluno inexistente');
   assert.equal(await editFirstResult.isVisible(), false);
   assert.equal(await historyStudent.evaluate(input => input === document.activeElement), true);
