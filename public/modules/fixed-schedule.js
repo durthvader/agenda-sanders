@@ -224,7 +224,7 @@ function editSeries(ctx, series, parent) {
   const from = ctx.today > series.startDate ? ctx.today : series.startDate
   const segment = visibleSegment(series, from)
   const dialog = ctx.dialog('Editar horário fixo', `
-    <form class="stack"><p class="muted">A mudança vale a partir da data escolhida. Aulas passadas, com resultado, cobrança, pagamento ou alteradas individualmente serão preservadas.</p>
+    <form class="stack"><p class="muted">A mudança vale somente neste semestre, a partir da data escolhida. Aulas passadas, com resultado, cobrança, pagamento ou alteradas individualmente serão preservadas.</p>
       <div class="field-grid">
         <label class="field">A partir de<input type="date" name="from" min="${e(from)}" max="${e(series.endedOn ? addDays(series.endedOn, -1) : series.endDate)}" value="${e(from)}" required></label>
         <label class="field">Dia da semana<select name="weekday">${days.map((day, index) => `<option value="${index}" ${segment.weekday === index ? 'selected' : ''}>${e(day)}</option>`).join('')}</select></label>
@@ -276,7 +276,7 @@ function editSeries(ctx, series, parent) {
 function stopSeries(ctx, series, parent) {
   const from = ctx.today > series.startDate ? ctx.today : series.startDate
   const dialog = ctx.dialog('Encerrar horário fixo', `
-    <form class="stack"><p>O horário deixará de aparecer como ativo na escala a partir da data escolhida. O histórico do semestre será mantido.</p>
+    <form class="stack"><p>O horário deixará de aparecer como ativo neste semestre a partir da data escolhida. O histórico será mantido. Outros semestres não serão alterados.</p>
       <label class="field">A partir de<input type="date" name="from" min="${e(from)}" max="${e(series.endedOn ? addDays(series.endedOn, -1) : series.endDate)}" value="${e(from)}" required></label>
       <label class="field">Próximas aulas<select name="removeFuture"><option value="false">Manter na agenda</option><option value="true">Excluir aulas futuras elegíveis</option></select></label>
       <p class="muted">Aulas com resultado, cobrança, pagamento ou alteradas individualmente serão preservadas.</p>

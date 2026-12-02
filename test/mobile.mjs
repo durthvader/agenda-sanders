@@ -1552,6 +1552,33 @@ try {
   fixedState = (await apiState()).state;
   assert.deepEqual(fixedState.lessons.filter(lesson => lesson.fixedSeriesId === fixedSeries.id).map(lesson => lesson.id), [fixedLessons[1].id]);
 
+  // Um período pode atravessar semestres e anos sem truncar as aulas.
+  await main.locator('[data-add-fixed]').click();
+  assert.deepEqual(await fixedForm.locator('[name="recurrence"] option').evaluateAll(options => options.map(option => option.value)), ['one', 'fixed']);
+  assert.equal(await fixedForm.locator('[data-date-label]').innerText(), 'Primeira aula');
+  await fixedForm.locator('[name="studentId"]').selectOption(fixedStudent.id);
+  const nextBoundary = nextSemesterStart.endsWith('01-01')
+    ? nextSemesterStart.slice(0, 4) + '-07-01'
+    : String(Number(nextSemesterStart.slice(0, 4)) + 1) + '-01-01';
+  const crossStart = addDays(nextBoundary, -14);
+  const crossEnd = addDays(nextBoundary, 14);
+  await fixedForm.locator('[name="date"]').fill(crossStart);
+  await fixedForm.locator('[name="time"]').fill('22:00');
+  await fixedForm.locator('[name="fixedUntil"]').fill(crossEnd);
+  assert.equal(await fixedForm.locator('[name="fixedUntil"]').inputValue(), crossEnd);
+  assert.match(await fixedForm.locator('[data-fixed-weekday]').innerText(), /Dia da semana:/);
+  await fixedForm.locator('button[type="submit"]').click();
+  assert.match(await fixedConfirmation.innerText(), /5 aulas/);
+  assert.match(await fixedConfirmation.innerText(), /2 semestres/);
+  await fixedConfirmation.locator('summary').click();
+  assert.match(await fixedConfirmation.innerText(), /\d{2}\/\d{2}\/\d{4}/);
+  await fixedConfirmation.getByRole('button', { name: 'Criar aulas fixas', exact: true }).click();
+  await fixedConfirmation.waitFor({ state: 'hidden' });
+  fixedState = (await apiState()).state;
+  const crossLessons = fixedState.lessons.filter(lesson => lesson.studentId === fixedStudent.id && lesson.date >= crossStart && lesson.date <= crossEnd);
+  assert.equal(crossLessons.length, 5);
+  assert.equal(new Set(crossLessons.map(lesson => lesson.fixedSeriesId)).size, 2);
+
   await settingsNav.click();
   await waitForView('Ajustes');
   assert.equal(await main.getByRole('link', { name: 'Baixar JSON', exact: true }).getAttribute('href'), '/api/export');

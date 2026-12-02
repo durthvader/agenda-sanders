@@ -21,7 +21,7 @@ test('aula fixa cria ocorrências vinculadas dentro do semestre e marca o aluno'
   assert.equal(student.isFixed, true)
   assert.throws(() => run('student.save', { ...student, isFixed: false }), { status: 409 })
   const before = structuredClone(state)
-  assert.throws(() => create({ fixedUntil: '2027-01-01' }), { status: 400 })
+  assert.throws(() => create({ fixedUntil: '2029-01-01' }), { status: 400 })
   assert.deepEqual(state, before)
 })
 
@@ -123,4 +123,60 @@ test('a cópia em Excel contém o horário fixo e o vínculo da aula', () => {
   const fixedColumn = classes.columns.findIndex(column => column.label === 'ID do horário fixo')
   assert.ok(fixedColumn >= 0)
   assert.ok(classes.rows.some(row => row[fixedColumn] === lessons[0].fixedSeriesId))
+})
+
+test('período entre anos gera séries separadas por semestre e preserva datas puladas', () => {
+  const { state, create, edit } = setup()
+  const { lessons } = create({ fixedUntil: '2027-01-15', exceptions: ['2027-01-01'] })
+  assert.equal(lessons.length, 6)
+  assert.deepEqual(state.fixedSeries.map(series => [series.startDate, series.endDate]), [
+    ['2026-12-04', '2026-12-31'], ['2027-01-01', '2027-01-15'],
+  ])
+  assert.ok(lessons.filter(lesson => lesson.date < '2027-01-01').every(lesson => lesson.fixedSeriesId === state.fixedSeries[0].id))
+  assert.ok(lessons.filter(lesson => lesson.date >= '2027-01-01').every(lesson => lesson.fixedSeriesId === state.fixedSeries[1].id))
+  const nextSemester = structuredClone(state.fixedSeries[1])
+  const nextLessons = structuredClone(lessons.filter(lesson => lesson.date >= '2027-01-01'))
+  edit(state.fixedSeries[0], { weekday: 5, expectedIds: lessons.filter(lesson => lesson.date > '2026-12-05' && lesson.date < '2027-01-01').map(lesson => lesson.id) })
+  assert.deepEqual(state.fixedSeries[1], nextSemester)
+  assert.deepEqual(state.lessons.filter(lesson => lesson.fixedSeriesId === nextSemester.id), nextLessons)
+})
+
+test('série até dezembro de 2027 inclui todas as 57 semanas sem truncar', () => {
+  const { state, create } = setup()
+  const { lessons } = create({ fixedUntil: '2027-12-31' })
+  assert.equal(lessons.length, 57)
+  assert.equal(lessons.at(-1).date, '2027-12-31')
+  assert.deepEqual(state.fixedSeries.map(series => [series.startDate, series.endDate]), [
+    ['2026-12-04', '2026-12-31'], ['2027-01-01', '2027-06-30'], ['2027-07-01', '2027-12-31'],
+  ])
+})
+
+test('um semestre inteiro pulado não cria horário fixo fictício', () => {
+  const { state, create } = setup()
+  const first = Date.parse('2026-12-04T00:00:00Z')
+  const exceptions = Array.from({ length: 31 }, (_, index) => new Date(first + index * 7 * 86400000).toISOString().slice(0, 10))
+    .filter(date => date >= '2027-01-01' && date <= '2027-06-30')
+  create({ fixedUntil: '2027-07-02', exceptions })
+  assert.deepEqual(state.fixedSeries.map(series => series.startDate.slice(0, 7)), ['2026-12', '2027-07'])
+})
+
+test('conflito no último semestre não cria nenhuma parte da série', () => {
+  const { state, student, create, run } = setup()
+  run('lesson.create', { studentId: student.id, date: '2027-01-15', time: '10:00' })
+  const before = structuredClone(state)
+  assert.throws(() => create({ fixedUntil: '2027-01-15' }), { status: 409 })
+  assert.deepEqual(state, before)
+})
+
+test('limite de 104 aulas é validado sem truncar o período', () => {
+  const { state, create } = setup()
+  const start = Date.parse('2026-12-04T00:00:00Z')
+  const end = new Date(start + 727 * 86400000).toISOString().slice(0, 10)
+  const tooLate = new Date(start + 728 * 86400000).toISOString().slice(0, 10)
+  const before = structuredClone(state)
+  assert.throws(() => create({ fixedUntil: tooLate }), { status: 400 })
+  assert.deepEqual(state, before)
+  const { lessons } = create({ fixedUntil: end })
+  assert.equal(lessons.length, 104)
+  assert.equal(state.fixedSeries.length, 5)
 })

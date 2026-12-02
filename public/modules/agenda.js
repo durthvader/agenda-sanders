@@ -468,13 +468,15 @@ function openLesson(ctx, original) {
   const dialog = ctx.dialog(original.id ? 'Editar aula' : 'Nova aula', `
     <form class="agenda-form stack">
       <div class="field-grid">
+        ${original.id ? '' : `<label class="field wide">Repetição<select name="recurrence"><option value="one">Aula avulsa</option><option value="fixed" ${original.fixed ? 'selected' : ''}>Aula fixa por semestre</option></select></label>`}
         <label class="field wide">Aluno<select name="studentId" required>
           <option value="">Selecione um aluno</option>
           ${options.map(student => `<option value="${e(student.id)}" ${student.id === selected?.id ? 'selected' : ''}>${e(student.name)}</option>`).join('')}
         </select></label>
         ${subjectField(state.settings.subjects, original.subject)}
-        <label class="field">Data<input type="date" name="date" value="${e(date)}" required></label>
+        <label class="field"><span data-date-label>Data</span><input type="date" name="date" value="${e(date)}" required><small class="muted" data-fixed-weekday hidden></small></label>
         <label class="field">Início<input type="time" name="time" value="${e(time)}" required></label>
+        ${original.id ? '' : `<label class="field wide" data-fixed-until hidden>Último dia do período<input type="date" name="fixedUntil" disabled><small class="muted">Até 104 semanas. A escala organiza as aulas por semestre.</small></label>`}
         <label class="field">Duração em minutos<input type="number" name="duration" ${durationInputRules(original.duration)} value="${e(duration)}" required></label>
         <label class="field">Valor por hora em R$<input name="rate" inputmode="decimal" value="${e(moneyInput(original.rateCents ?? selected?.rateCents))}" required></label>
         <label class="field wide">Local<select name="location">
@@ -486,10 +488,7 @@ function openLesson(ctx, original) {
           <input id="lesson-address" name="address" value="${e(addressFor(selected))}" maxlength="400" autocomplete="off" aria-describedby="lesson-address-hint" ${location === 'online' ? 'disabled' : ''}>
           <small class="muted" id="lesson-address-hint" hidden>A ficha do aluno está sem endereço.</small>
         </div>
-        ${original.id ? '' : `<label class="field wide">Repetição<select name="recurrence"><option value="one">Aula avulsa</option><option value="weekly">Aula semanal</option><option value="fixed" ${original.fixed ? 'selected' : ''}>Aula fixa por semestre</option></select></label>
-          <label class="field wide" data-weekly hidden>Quantidade de semanas<input type="number" name="repeatWeeks" min="2" max="104" value="4"></label>
-          <label class="field wide" data-fixed-until hidden>Último dia do período<input type="date" name="fixedUntil" disabled><small class="muted">As aulas serão criadas semanalmente até esta data, dentro do mesmo semestre.</small></label>
-          <div class="wide agenda-exceptions" data-exceptions hidden></div>`}
+        ${original.id ? '' : '<div class="wide agenda-exceptions" data-exceptions hidden></div>'}
       </div>
       <div class="agenda-estimate"><span data-estimate-label>Valor previsto por aula</span><strong data-estimate>${brl(0)}</strong><small data-tariff></small></div>
       <p class="notice agenda-form-warning" data-conflict hidden role="status"></p>
@@ -503,7 +502,6 @@ function openLesson(ctx, original) {
   const selectedSubject = connectSubjectField(form)
   const field = name => form.elements.namedItem(name)
   const recurrence = field('recurrence')
-  const weekly = form.querySelector('[data-weekly]')
   const fixedUntil = form.querySelector('[data-fixed-until]')
   const exceptionBox = form.querySelector('[data-exceptions]')
   const warning = form.querySelector('[data-conflict]')
@@ -513,9 +511,8 @@ function openLesson(ctx, original) {
   const chosenStudent = () => options.find(student => student.id === field('studentId').value)
   const semesterEnd = date => date ? `${date.slice(0, 4)}-${Number(date.slice(5, 7)) <= 6 ? '06-30' : '12-31'}` : ''
   const countWeeks = () => {
-    if (recurrence?.value === 'weekly') return Math.min(104, Number(field('repeatWeeks').value))
     if (recurrence?.value !== 'fixed' || !field('date').value || !field('fixedUntil').value) return 1
-    return Math.max(0, Math.min(27, Math.floor((Date.parse(field('fixedUntil').value + 'T00:00:00Z') - Date.parse(field('date').value + 'T00:00:00Z')) / 604800000) + 1))
+    return Math.max(0, Math.min(104, Math.floor((Date.parse(field('fixedUntil').value + 'T00:00:00Z') - Date.parse(field('date').value + 'T00:00:00Z')) / 604800000) + 1))
   }
   const syncAddressHint = student => {
     addressHint.hidden = !student || Boolean(student.address || address.value.trim())
@@ -524,7 +521,7 @@ function openLesson(ctx, original) {
     const date = field('date').value
     const time = field('time').value
     const duration = Number(field('duration').value)
-    const repeating = recurrence?.value === 'weekly' || recurrence?.value === 'fixed'
+    const repeating = recurrence?.value === 'fixed'
     const dates = date ? [date] : []
     if (repeating && date) {
       const skip = new Set(Array.from(form.querySelectorAll('[name="exception"]:checked'), input => input.value))
@@ -557,24 +554,28 @@ function openLesson(ctx, original) {
     const [{ day, busy }] = collisions
     const others = collisions.length - 1
     const more = others ? ` A série tem conflito em mais ${others} ${others === 1 ? 'data' : 'datas'}.` : ''
-    const guidance = repeating ? `Escolha outro horário ou pule a ocorrência de ${dateLabel(day, shortDate)}.` : 'Escolha outro horário.'
+    const labelOptions = recurrence?.value === 'fixed' ? { day: '2-digit', month: '2-digit', year: 'numeric' } : shortDate
+    const guidance = repeating ? `Escolha outro horário ou pule a ocorrência de ${dateLabel(day, labelOptions)}.` : 'Escolha outro horário.'
     warning.textContent = `${busyDescription(busy, ctx.state)}${more} ${guidance}`
   }
-  const syncExceptions = () => {
+  const syncExceptions = changed => {
     if (!recurrence) return
-    const enabled = recurrence.value === 'weekly' || recurrence.value === 'fixed'
+    const enabled = recurrence.value === 'fixed'
     const date = field('date').value
     const fixed = recurrence.value === 'fixed'
-    weekly.hidden = recurrence.value !== 'weekly'
-    field('repeatWeeks').disabled = weekly.hidden
+    form.querySelector('[data-date-label]').textContent = fixed ? 'Primeira aula' : 'Data'
+    const weekdayHint = form.querySelector('[data-fixed-weekday]')
+    weekdayHint.hidden = !fixed || !validDate(date)
+    weekdayHint.textContent = weekdayHint.hidden ? '' : `Dia da semana: ${dateLabel(date, { weekday: 'long' })}`
     fixedUntil.hidden = !fixed
     field('fixedUntil').disabled = !fixed
     field('fixedUntil').required = fixed
     if (fixed && date) {
       const end = semesterEnd(date)
       field('fixedUntil').min = date
-      field('fixedUntil').max = end
-      if (!field('fixedUntil').value || field('fixedUntil').value < date || field('fixedUntil').value > end) field('fixedUntil').value = end
+      field('fixedUntil').max = addDays(date, 727)
+      const chosen = field('fixedUntil').value
+      if (changed !== 'fixedUntil' && (!chosen || ((changed === 'date' || changed === 'recurrence') && (chosen < date || chosen > field('fixedUntil').max)))) field('fixedUntil').value = end
     }
     const count = countWeeks()
     exceptionBox.hidden = !enabled || !date || count < 1
@@ -582,7 +583,8 @@ function openLesson(ctx, original) {
     exceptionBox.innerHTML = exceptionBox.hidden ? '' : `
       <details><summary>Pular datas da série</summary><div class="agenda-check-grid">${Array.from({ length: count }, (_, i) => {
         const day = addDays(date, i * 7)
-        return `<label><input type="checkbox" name="exception" value="${day}" ${skip.has(day) ? 'checked' : ''}> ${e(dateLabel(day, shortDate))}</label>`
+        const dateOptions = fixed ? { day: '2-digit', month: '2-digit', year: 'numeric' } : shortDate
+        return `<label><input type="checkbox" name="exception" value="${day}" ${skip.has(day) ? 'checked' : ''}> ${e(dateLabel(day, dateOptions))}</label>`
       }).join('')}</div></details>`
   }
   field('studentId').onchange = () => {
@@ -602,7 +604,7 @@ function openLesson(ctx, original) {
   address.oninput = () => syncAddressHint(chosenStudent())
   form.addEventListener('input', event => {
     errors(form)
-    if (['repeatWeeks', 'date', 'recurrence', 'fixedUntil'].includes(event.target.name)) syncExceptions()
+    if (['date', 'recurrence', 'fixedUntil'].includes(event.target.name)) syncExceptions(event.target.name)
     syncEstimate()
   })
   syncAddressHint(selected)
@@ -624,19 +626,18 @@ function openLesson(ctx, original) {
         address: formData.get('location') === 'online' ? '' : formData.get('address')
       }
       if (original.id) record.id = original.id
-      if (formData.get('recurrence') === 'weekly') {
-        record.repeatWeeks = Number(formData.get('repeatWeeks'))
-        record.exceptions = formData.getAll('exception')
-      }
       if (formData.get('recurrence') === 'fixed') {
         record.fixedUntil = formData.get('fixedUntil')
         record.exceptions = formData.getAll('exception')
         const dates = Array.from({ length: countWeeks() }, (_, i) => addDays(record.date, i * 7)).filter(day => !record.exceptions.includes(day))
         if (!dates.length) throw new Error('Mantenha pelo menos uma data na agenda.')
         const conflict = warning.hidden ? '' : warning.textContent
+        const semesters = new Set(dates.map(day => `${day.slice(0, 4)}-${Number(day.slice(5, 7)) <= 6 ? '1' : '2'}`))
+        const dateOptions = { day: '2-digit', month: '2-digit', year: 'numeric' }
         const confirmation = ctx.dialog('Confirmar aulas fixas', `
-          <form class="stack"><p>Serão criadas <strong>${dates.length} ${dates.length === 1 ? 'aula' : 'aulas'}</strong> até ${e(dateLabel(record.fixedUntil))}. O horário aparecerá na escala semanal.</p>
-            <details><summary>Ver datas</summary><p>${dates.map(day => e(dateLabel(day))).join(' · ')}</p></details>
+          <form class="stack"><p>Serão criadas <strong>${dates.length} ${dates.length === 1 ? 'aula' : 'aulas'}</strong> até ${e(dateLabel(record.fixedUntil, dateOptions))}. O horário aparecerá na escala semanal.</p>
+            ${semesters.size > 1 ? `<p class="muted">A escala será organizada em ${semesters.size} semestres. Alterações e encerramentos são feitos em cada semestre separadamente.</p>` : ''}
+            <details><summary>Ver datas</summary><p>${dates.map(day => e(dateLabel(day, dateOptions))).join(' · ')}</p></details>
             ${conflict ? `<p class="notice">${e(conflict)}</p>` : ''}
             <p class="notice" data-error hidden role="alert"></p>
             <div class="actions"><button type="button" class="btn subtle" data-back>Voltar</button><button type="submit" class="btn primary" ${conflict ? 'disabled' : ''}>Criar aulas fixas</button></div>
@@ -665,7 +666,7 @@ function openLesson(ctx, original) {
       if (ctx.params?.date) delete ctx.params.date
       dialog.close()
       ctx.redraw()
-      ctx.toast(original.id ? 'Aula atualizada.' : record.repeatWeeks ? 'Aulas adicionadas à agenda.' : 'Aula adicionada à agenda.')
+      ctx.toast(original.id ? 'Aula atualizada.' : 'Aula adicionada à agenda.')
     } catch (error) {
       errors(form, error)
       if (error.status === 409) warning.hidden = true

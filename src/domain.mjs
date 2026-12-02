@@ -460,12 +460,13 @@ function createLesson(state, data, now) {
   if (fixed) {
     const endDate = readDate(data.fixedUntil)
     const today = localParts(now.getTime(), state.settings.timezone).date
-    const semesterEnd = `${data.date.slice(0, 4)}-${Number(data.date.slice(5, 7)) <= 6 ? '06-30' : '12-31'}`
     if (data.date < today) fail('Escolha uma data inicial de hoje em diante para a aula fixa.')
-    if (endDate < firstDate || data.fixedUntil > semesterEnd) fail('Escolha uma data final dentro do mesmo semestre.')
+    if (endDate < firstDate) fail('Escolha uma data final igual ou posterior à primeira aula.')
     repeatWeeks = Math.floor((endDate - firstDate) / (7 * DAY_MS)) + 1
+    if (repeatWeeks > 104) fail('Escolha um período de até 104 semanas para as aulas fixas.')
   } else repeatWeeks = boundedInteger(data.repeatWeeks ?? 1, 'a quantidade de semanas', 1, 104)
-  const seriesId = repeatWeeks > 1 || fixed ? crypto.randomUUID() : null
+  const seriesId = !fixed && repeatWeeks > 1 ? crypto.randomUUID() : null
+  const semesters = new Map()
   const dates = Array.from({ length: repeatWeeks }, (_, index) => dateFromEpoch(firstDate + index * 7 * DAY_MS))
   const exceptions = new Set(arrayField(data.exceptions ?? [], 'as datas de exceção', 104))
   for (const date of exceptions) {
@@ -474,25 +475,39 @@ function createLesson(state, data, now) {
   const created = dates.filter(date => !exceptions.has(date)).map(date => {
     const lesson = buildLesson(state, { ...data, date }, student)
     if (fixed && savedLessonTime(lesson, state.settings.timezone).start <= now.getTime()) fail('Escolha um horário futuro para a primeira aula fixa.', 409)
-    const advice = seriesId
+    const advice = seriesId || fixed
       ? `Ajuste o horário da série ou pule a ocorrência de ${date.split('-').reverse().join('/')}.`
       : undefined
     ensureFree(state, savedLessonTime(lesson, state.settings.timezone), { advice })
     if (seriesId) lesson.seriesId = seriesId
-    if (fixed) lesson.fixedSeriesId = seriesId
+    if (fixed) {
+      const year = date.slice(0, 4)
+      const firstHalf = Number(date.slice(5, 7)) <= 6
+      const key = `${year}-${firstHalf ? '1' : '2'}`
+      if (!semesters.has(key)) {
+        const start = `${year}-${firstHalf ? '01-01' : '07-01'}`
+        const end = `${year}-${firstHalf ? '06-30' : '12-31'}`
+        semesters.set(key, { id: crypto.randomUUID(), startDate: data.date > start ? data.date : start,
+          endDate: data.fixedUntil < end ? data.fixedUntil : end, first: lesson })
+      }
+      lesson.seriesId = semesters.get(key).id
+      lesson.fixedSeriesId = semesters.get(key).id
+    }
     return lesson
   })
   if (!created.length) fail('Mantenha pelo menos uma data na agenda.')
   rememberSubject(state, created[0].subject)
   state.lessons.push(...created)
   if (fixed) {
-    const first = created[0]
-    state.fixedSeries.push({
-      id: seriesId, studentId: student.id, startDate: data.date, endDate: data.fixedUntil,
-      segments: [{ from: data.date, weekday: new Date(firstDate).getUTCDay(), time: first.time,
-        duration: first.duration, rateCents: first.rateCents, subject: first.subject,
-        location: first.location, address: first.address }],
-    })
+    for (const group of semesters.values()) {
+      const first = group.first
+      state.fixedSeries.push({
+        id: group.id, studentId: student.id, startDate: group.startDate, endDate: group.endDate,
+        segments: [{ from: group.startDate, weekday: new Date(firstDate).getUTCDay(), time: first.time,
+          duration: first.duration, rateCents: first.rateCents, subject: first.subject,
+          location: first.location, address: first.address }],
+      })
+    }
     student.isFixed = true
   }
   return { lessons: created }
