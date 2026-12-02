@@ -122,7 +122,7 @@ try {
 
   const { date: today } = localDateTime('America/Fortaleza');
   const past = addDays(today, -3);
-  const future = addDays(today, 2);
+  const replacementDate = addDays(today, -1);
   await main.getByRole('button', { name: 'Agendar aula', exact: true }).click();
   const openNewLesson = async () => {
     await main.getByRole('button', { name: 'Nova aula', exact: true }).click();
@@ -187,7 +187,8 @@ try {
   await submit();
   await main.locator('[data-review="' + lesson('13:00').id + '"]').click();
   await dialog.locator('[name="status"]').selectOption('rescheduled');
-  await fill('replacementDate', future);
+  await fill('replacementDate', replacementDate);
+  assert.equal(await dialog.locator('[name="replacementDate"]').evaluate((input) => input.validity.valid), true);
   await fill('replacementTime', '13:30');
   await dialog.locator('[data-no-charge]').click();
   await submit();
@@ -199,7 +200,9 @@ try {
   assert.equal(original.chargeCents, 0);
   assert.equal(original.replacementId, replacement.id);
   assert.equal(replacement.originalId, original.id);
+  assert.equal(replacement.date, replacementDate);
   assert.equal(replacement.subject, 'História da arte');
+  await main.locator('[data-confirm="' + replacement.id + '"]').waitFor();
 
   await nav('Agenda').click();
   assert.equal(await weekDay(past).locator('.agenda-week-count').innerText(), '1');
@@ -338,8 +341,9 @@ try {
   await dialog.getByRole('button', { name: 'Fechar', exact: true }).click();
 
   await writeAction('student.save', { ...sibling, financialContactId: null });
+  const lastMonthEnd = addDays(today.slice(0, 8) + '01', -1);
   const selfPaidLesson = await writeAction('lesson.create', {
-    studentId: sibling.id, date: addDays(past, -7), time: '10:00', subject: 'Biologia',
+    studentId: sibling.id, date: addDays(lastMonthEnd, -7), time: '10:00', subject: 'Biologia',
   });
   await writeAction('lesson.resolve', { id: selfPaidLesson.lessons[0].id, status: 'completed' });
   await page.reload();
@@ -367,6 +371,21 @@ try {
   assert.match(await dialog.innerText(), /Ciências/);
   assert.doesNotMatch(await dialog.innerText(), /Biologia/);
   await dialog.getByRole('button', { name: 'Fechar', exact: true }).click();
+
+  const oldLessonId = selfPaidLesson.lessons[0].id;
+  await writeAction('payment.add', { lessonId: oldLessonId, date: lastMonthEnd, amountCents: 2000 });
+  await writeAction('payment.add', { lessonId: oldLessonId, date: today, amountCents: 1000 });
+  await page.reload();
+  const billingMetric = async (label) => (await main.locator('.billing-metrics .metric')
+    .filter({ has: page.getByText(label, { exact: true }) }).locator('strong').innerText()).replace(/\s+/g, ' ');
+  assert.equal(await billingMetric('Recebido neste mês'), 'R$ 40,00');
+  assert.equal(await billingMetric('Em aberto'), 'R$ 360,00');
+  await main.locator('[data-payer]').selectOption('c:' + payerId);
+  assert.equal(await billingMetric('Recebido neste mês'), 'R$ 30,00');
+  await main.locator('[data-payer]').selectOption('');
+  await main.locator('[data-student]').selectOption(sibling.id);
+  assert.equal(await billingMetric('Recebido neste mês'), 'R$ 10,00');
+  assert.equal(await billingMetric('Em aberto'), 'R$ 90,00');
 
   await nav('Agenda').click();
   await main.getByRole('heading', { name: 'Agenda', exact: true }).waitFor();

@@ -20,16 +20,15 @@ function midnightOption(end) {
 
 function availabilityRow(slot) {
   return `
-    <div class="settings-row slot-row" data-setting-row>
-      <label class="field">Dia da semana
-        <select data-key="day">
-          ${days.map((day, index) => `<option value="${index}" ${index === slot.day ? "selected" : ""}>${day}</option>`).join("")}
-        </select>
-      </label>
-      ${timeField("start", "Início", slot.start)}
-      ${timeField("end", "Fim", slot.end, { end: true })}
-      ${removeButton("availability", "Remover horário")}
-      ${midnightOption(slot.end)}
+    <div class="slot-row" data-setting-row>
+      <select data-key="day" aria-label="Dia da semana">
+        ${days.map((day, index) => `<option value="${index}" ${index === slot.day ? "selected" : ""}>${day.replace("-feira", "")}</option>`).join("")}
+      </select>
+      <input name="start" type="time" value="${e(slot.start)}" aria-label="Início" required>
+      ${slot.end === "24:00"
+        ? '<input name="end" type="text" value="24:00" maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]|24:00" aria-label="Fim" required>'
+        : `<input name="end" type="time" value="${e(slot.end)}" aria-label="Fim" required>`}
+      <button class="icon-btn slot-remove" type="button" data-remove="availability" aria-label="Remover faixa" title="Remover faixa"><span aria-hidden="true">×</span></button>
     </div>`;
 }
 
@@ -151,7 +150,7 @@ function collectSettings(form, { holidays, subjects }) {
   const availability = settingRows(form, "availability").map((row) => {
     const day = Number(fieldValue(row, "day"));
     const start = fieldValue(row, "start");
-    const end = endTime(row);
+    const end = fieldValue(row, "end");
     if (start >= end) throw new Error("Cada faixa de disponibilidade precisa terminar após o início.");
     return { day, start, end };
   }).sort((a, b) => a.day - b.day || a.start.localeCompare(b.start));
@@ -179,6 +178,20 @@ function collectSettings(form, { holidays, subjects }) {
   return { availability, tariffs, holidays, subjects };
 }
 
+function availabilitySection(availability) {
+  return `<section class="card settings-card availability-card">
+    <div class="card-head">
+      <div><h2>Disponibilidade semanal</h2><p class="muted">Para incluir uma pausa, divida o dia em duas faixas.</p></div>
+      <button class="btn subtle" type="button" data-add="availability">Adicionar faixa</button>
+    </div>
+    <div>
+      <div class="availability-columns" aria-hidden="true"><span>Dia</span><span>Início</span><span>Fim</span></div>
+      <div data-settings="availability">${availability.map(availabilityRow).join("")}</div>
+      <p class="muted availability-empty" data-empty="availability" ${availability.length ? "hidden" : ""}>Nenhuma faixa cadastrada.</p>
+    </div>
+  </section>`;
+}
+
 function dataSection(key, title, instructions, markup, empty, action) {
   return `
     <section class="card settings-card">
@@ -197,14 +210,7 @@ export function renderSettings(root, ctx) {
   root.innerHTML = `
     <header class="page-head"><div><h1>Ajustes</h1><p class="muted">Defina os horários da agenda e os ajustes de preço.</p></div></header>
     <form class="stack settings-form">
-      ${dataSection(
-        "availability",
-        "Disponibilidade semanal",
-        "Cadastre as faixas em que você costuma dar aulas. Para fazer uma pausa, cadastre duas faixas no mesmo dia.",
-        availability.map(availabilityRow).join(""),
-        "Nenhum horário disponível cadastrado.",
-        "Adicionar horário",
-      )}
+      ${availabilitySection(availability)}
       ${dataSection(
         "tariffs",
         "Ajustes no preço da aula",

@@ -394,7 +394,9 @@ function reviseLesson(state, data, now) {
 function saveLessonResult(state, current, data, now, paidCents = 0) {
   const status = data.status
   if (!['completed', 'cancelled', 'no-show', 'rescheduled'].includes(status)) fail('Escolha o resultado da aula.')
-  if ((status === 'completed' || status === 'no-show') && now.getTime() < Date.parse(current.endsAt)) {
+  const nowMs = now.getTime()
+  const originalEndsAt = Date.parse(current.endsAt)
+  if ((status === 'completed' || status === 'no-show') && nowMs < originalEndsAt) {
     fail('Confirme o resultado depois que o horário da aula terminar.', 409)
   }
 
@@ -426,7 +428,7 @@ function saveLessonResult(state, current, data, now, paidCents = 0) {
     const { date, time } = asObject(data.replacement)
     if (date === current.date && time === current.time) fail('Escolha uma nova data ou horário para remarcar a aula.')
     replacement = buildLesson(state, { ...current, date, time }, student, { previousDuration: current.duration })
-    if (Date.parse(replacement.startsAt) < now.getTime()) fail('Escolha um horário futuro para remarcar a aula.')
+    if (nowMs < originalEndsAt && Date.parse(replacement.startsAt) < nowMs) fail('Escolha um horário futuro para remarcar a aula.')
     ensureFree(state, replacement, current.id)
     replacement.originalId = current.id
     replacement.payerContactId = current.payerContactId

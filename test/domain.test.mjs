@@ -267,6 +267,9 @@ test('cancelamento com cobrança e remarcação sem taxa preservam o histórico'
   const [original] = create('2026-12-03', '08:00')
   const [occupied] = create('2026-12-04', '10:00')
   assert.throws(() => run('lesson.resolve', {
+    id: original.id, status: 'rescheduled', replacement: { date: '2026-11-30', time: '08:00' },
+  }), { status: 400 })
+  assert.throws(() => run('lesson.resolve', {
     id: original.id, status: 'rescheduled', replacement: { date: occupied.date, time: occupied.time },
   }), { status: 409 })
   assert.equal(original.status, 'scheduled')
@@ -279,6 +282,35 @@ test('cancelamento com cobrança e remarcação sem taxa preservam o histórico'
   assert.equal(replacement.status, 'scheduled')
   assert.equal(replacement.estimateCents, original.estimateCents)
   assert.throws(() => run('payment.add', { lessonId: original.id, date: '2026-12-01', amountCents: 1 }), { status: 409 })
+})
+
+test('uma aula encerrada pode ser remarcada e confirmada com a data em que aconteceu', () => {
+  const { run, state, create } = setup('2026-12-02T20:00:00Z')
+  const [original] = create('2026-11-30', '16:30', { subject: 'História' })
+  const [occupied] = create('2026-12-01', '16:30')
+  assert.throws(() => run('lesson.resolve', {
+    id: original.id, status: 'rescheduled', replacement: { date: occupied.date, time: occupied.time },
+  }), { status: 409 })
+  assert.equal(original.status, 'scheduled')
+  assert.equal(state.lessons.length, 2)
+
+  run('lesson.resolve', {
+    id: original.id, status: 'rescheduled', replacement: { date: '2026-12-01', time: '15:00' },
+  })
+  const replacement = state.lessons.find(lesson => lesson.id === original.replacementId)
+  assert.equal(original.date, '2026-11-30')
+  assert.equal(original.status, 'rescheduled')
+  assert.equal(original.chargeCents, 0)
+  assert.equal(replacement.originalId, original.id)
+  assert.equal(replacement.date, '2026-12-01')
+  assert.equal(replacement.time, '15:00')
+  assert.equal(replacement.status, 'scheduled')
+  assert.equal(replacement.subject, 'História')
+
+  const completed = run('lesson.resolve', { id: replacement.id, status: 'completed' })
+  assert.equal(completed.date, '2026-12-01')
+  assert.equal(completed.resolutionDate, '2026-12-02')
+  assert.equal(completed.chargeCents, 10_000)
 })
 
 test('corrigir o resultado mantém os recebimentos e a data da primeira confirmação', () => {

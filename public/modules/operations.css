@@ -405,8 +405,88 @@
   border-top: 1px solid var(--line);
 }
 
+.availability-card .card-head {
+  flex-wrap: wrap;
+}
+
+.availability-card .card-head p,
+.availability-empty {
+  font-size: .9rem;
+}
+
+.availability-columns,
 .slot-row {
-  grid-template-columns: minmax(8rem, 1.4fr) repeat(2, minmax(0, 1fr)) auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr)) 2.65rem;
+  align-items: center;
+  gap: .75rem;
+}
+
+.availability-columns {
+  margin-top: .75rem;
+  padding: 0 .4rem .32rem;
+  color: var(--muted);
+  font-size: .78rem;
+  font-weight: 750;
+}
+
+.availability-card:not(:has(.slot-row)) .availability-columns {
+  display: none;
+}
+
+.availability-empty {
+  margin-top: .65rem;
+}
+
+.slot-row {
+  padding-block: .33rem;
+  border-top: 1px solid var(--line);
+}
+
+.availability-card .slot-row input[name],
+.availability-card .slot-row select {
+  min-height: 2.45rem;
+  padding: .4rem .5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.availability-card .slot-row input[name] {
+  max-width: 9rem;
+}
+
+.availability-card .slot-row select {
+  max-width: 15rem;
+  padding-right: 1.35rem;
+  background-position: calc(100% - 12px) 50%, calc(100% - 7px) 50%;
+}
+
+.slot-row .slot-remove {
+  min-height: 2.45rem;
+  border-color: transparent;
+  color: var(--muted);
+  font-size: 1.2rem;
+}
+
+.slot-row .slot-remove:hover {
+  color: var(--danger);
+}
+
+@media (min-width: 1100px) {
+  .availability-card {
+    display: grid;
+    grid-template-columns: minmax(13rem, .6fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 1.25rem;
+  }
+
+  .availability-card .card-head {
+    align-items: start;
+    flex-direction: column;
+  }
+
+  .availability-columns {
+    margin-top: 0;
+  }
 }
 
 .tariff-row {
@@ -593,14 +673,33 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .slot-row,
   .tariff-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .slot-row > :first-child,
   .tariff-row > :first-child {
     grid-column: 1 / -1;
+  }
+
+  .availability-columns,
+  .slot-row {
+    grid-template-columns: minmax(0, 1.15fr) repeat(2, minmax(0, 1fr)) 2.35rem;
+    gap: .35rem;
+  }
+
+  .availability-card .slot-row input[name],
+  .availability-card .slot-row select {
+    padding-inline: .32rem;
+  }
+
+  .availability-card .slot-row select {
+    padding-right: .9rem;
+    background-position: calc(100% - 9px) 50%, calc(100% - 5px) 50%;
+    background-size: 4px 4px;
+  }
+
+  .slot-row .slot-remove {
+    min-width: 2.35rem;
   }
 
   .settings-compact-list .settings-list-edit {
@@ -610,5 +709,16 @@
   .settings-save {
     align-items: start;
     flex-direction: column;
+  }
+}
+
+@media (max-width: 365px) {
+  .availability-columns,
+  .slot-row {
+    grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)) 2.35rem;
+  }
+
+  .slot-row input[type="time"]::-webkit-calendar-picker-indicator {
+    display: none;
   }
 }

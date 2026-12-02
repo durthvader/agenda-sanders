@@ -95,7 +95,7 @@ export function openLessonResolution(lesson, ctx, { future = false, onSaved = ct
       </fieldset>
       <fieldset data-replacement class="form-fields field-grid" hidden disabled>
         <label class="field">Nova data
-          <input name="replacementDate" type="date" min="${e(ctx.today)}" required>
+          <input name="replacementDate" type="date"${future ? ` min="${e(ctx.today)}"` : ""} required>
         </label>
         <label class="field">Novo horário
           <input name="replacementTime" type="time" value="${e(lesson.time)}" required>
@@ -110,7 +110,7 @@ export function openLessonResolution(lesson, ctx, { future = false, onSaved = ct
         <input name="chargeCents" type="text" inputmode="decimal" value="${e(inputAmount(initialCharge))}" required>
       </label>
       ${paidCents ? `<p class="muted">Já foram recebidos ${e(brl(paidCents))} por esta aula.</p>` : ""}
-      <p class="muted" data-replacement-note hidden>O valor acima é da aula original. A nova aula terá seu próprio valor.</p>
+      <p class="muted" data-replacement-note hidden>O valor acima é da aula original. A nova aula terá seu próprio valor.${future ? "" : " Se o novo horário já terminou, confirme a aula em Pendências."}</p>
       <div class="adjustment-actions" data-charge-actions hidden>
         <button class="btn subtle" data-no-charge type="button">Dispensar cobrança</button>
         <button class="btn subtle" data-planned-charge type="button">Cobrar ${e(brl(charge))}</button>
@@ -492,12 +492,12 @@ async function openStatement(items, ctx) {
                 <p>${e(item.student)}</p>
                 <p class="muted">${e(dateLabel(item.date, fullDate))} às ${e(item.time)} · ${e(statusLabels[item.status])}${item.status === "completed" && minutes > 0 ? " · " + e(durationText(minutes)) : ""}</p>
               </div>
-              <div class="statement-balance"><span class="muted">Em aberto</span><strong>${e(brl(item.balanceCents))}</strong></div>
+              <div class="statement-balance"><span class="muted">A pagar</span><strong>${e(brl(item.balanceCents))}</strong></div>
             </li>`;
           }).join("")}
         </ul>
       </details>
-      <p class="statement-total"><span>Total em aberto</span><strong>${e(brl(balanceCents))}</strong></p>
+      <p class="statement-total"><span>Valor a pagar</span><strong>${e(brl(balanceCents))}</strong></p>
       <p class="muted" data-pdf-status role="status">Preparando relatório…</p>
       <details class="pdf-preview" data-preview hidden>
         <summary>Visualizar PDF</summary>
@@ -574,6 +574,9 @@ export function renderBilling(root, ctx) {
       .sort((a, b) => a[1].localeCompare(b[1], "pt-BR"));
     const filtered = entries.filter((item) => (!payerId || item.payerId === payerId) &&
       (!studentId || item.studentId === studentId));
+    const monthStart = ctx.today.slice(0, 8) + "01";
+    const monthlyPayments = filtered.flatMap(({ payments }) =>
+      payments.filter(({ date }) => date >= monthStart && date <= ctx.today));
     const visible = filtered.filter((item) => status === "paid" ? item.balanceCents === 0 :
       status === "all" || item.balanceCents > 0);
     const groups = new Map();
@@ -619,7 +622,7 @@ export function renderBilling(root, ctx) {
       <header class="page-head"><div><h1>Cobranças</h1><p class="muted">Confira os saldos e registre os recebimentos.</p></div></header>
       <div class="billing-metrics">
         <div class="card metric"><span class="muted">Em aberto</span><strong>${e(brl(sumItems(filtered, "balanceCents")))}</strong></div>
-        <div class="card metric"><span class="muted">Recebido</span><strong>${e(brl(sumItems(filtered, "paidCents")))}</strong></div>
+        <div class="card metric"><span class="muted">Recebido neste mês</span><strong>${e(brl(sumItems(monthlyPayments, "amountCents")))}</strong></div>
       </div>
       <section class="card billing-controls" aria-label="Filtros de cobrança">
         <div class="field-grid billing-filters">
