@@ -1537,6 +1537,8 @@ try {
   assert.equal(backToAgendaBox.x, fixedActionsBox.x);
   assert.equal(backToAgendaBox.width, scaleActionBox.width);
   assert.equal(backToAgendaBox.height, scaleActionBox.height);
+  const fixedCreateBox = await main.locator('[data-add-fixed]').boundingBox();
+  assert.deepEqual(fixedCreateBox, lessonActionBox);
   assert.equal(await main.locator('.fixed-week').count(), 1);
   assert.equal(await main.locator('.fixed-day-heading').count(), 7);
   assert.equal(await main.locator('.fixed-slot').count(), 0);

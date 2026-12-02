@@ -102,7 +102,7 @@ small { font-size: .83rem; }
 .page-actions { display: flex; justify-content: end; margin-bottom: .85rem; }
 .page-create-actions { gap: .45rem; }
 .page-actions [data-fixed-schedule], .page-actions [data-back-agenda] { flex: none; inline-size: 6.5rem; margin-inline-end: auto; padding-inline: .3rem; font-size: .8rem; }
-.page-actions > .page-create { min-inline-size: 7.25rem; white-space: nowrap; }
+.page-actions > .page-create { flex: none; inline-size: 8rem; min-inline-size: 8rem; white-space: nowrap; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: .9rem; padding: 1.15rem; min-width: 0; }
 .card-head, .split { display: flex; justify-content: space-between; align-items: center; gap: .7rem; }
 .card-head { margin-bottom: .8rem; }

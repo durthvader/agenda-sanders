@@ -228,7 +228,7 @@ export function renderFixedSchedule(root, ctx) {
   const pastSemester = selectedSemester < currentSemester
   const visible = entries.filter(entry => !entry.ended || pastSemester || showEnded)
   root.innerHTML = `
-    <div class="page-actions page-create-actions fixed-actions"><button class="btn subtle" type="button" data-back-agenda aria-label="Voltar à agenda">Agenda</button><button class="btn subtle" type="button" data-fixed-fullscreen aria-label="${expanded ? 'Sair da tela cheia' : 'Tela cheia'}" title="${expanded ? 'Sair da tela cheia' : 'Tela cheia'}" aria-pressed="${expanded}">${fullscreenIcon(expanded)}</button><button class="btn primary" type="button" data-add-fixed>Nova aula fixa</button></div>
+    <div class="page-actions page-create-actions fixed-actions"><button class="btn subtle" type="button" data-back-agenda aria-label="Voltar à agenda">Agenda</button><button class="btn subtle" type="button" data-fixed-fullscreen aria-label="${expanded ? 'Sair da tela cheia' : 'Tela cheia'}" title="${expanded ? 'Sair da tela cheia' : 'Tela cheia'}" aria-pressed="${expanded}">${fullscreenIcon(expanded)}</button><button class="btn primary page-create" type="button" data-add-fixed>Nova aula fixa</button></div>
     <section class="card fixed-intro">
       <label class="field">Semestre<select data-semester>${options.map(key => `<option value="${e(key)}" ${key === selectedSemester ? 'selected' : ''}>${e(semesterName(key))}</option>`).join('')}</select></label>
     </section>

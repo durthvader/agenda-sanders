@@ -36,9 +36,7 @@ body.fixed-expanded .fixed-scroll { grid-column: 1 / -1; }
 @media (max-width: 700px) { .fixed-intro .field { max-width: none; } }
 @media (max-width: 700px) {
   .fixed-actions { display: grid; grid-template-columns: 6.5rem 1fr auto; }
-  .fixed-actions .btn { min-width: 0; padding-inline: .3rem; font-size: .8rem; }
   .fixed-actions [data-fixed-fullscreen] { justify-self: end; min-width: 2.75rem; padding: 0; }
-  .fixed-actions [data-add-fixed] { min-width: 7rem; }
   body.fixed-expanded .fixed-actions { display: flex; }
   .fixed-week { min-width: 0; width: 100%; grid-template-columns: 1.8rem repeat(7, minmax(0, 1fr)); }
   .fixed-corner, .fixed-day-heading { padding: .5rem 0; font-size: .65rem; }
