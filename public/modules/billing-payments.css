@@ -42,6 +42,10 @@
   padding: .45rem 0;
 }
 
+.billing-lesson-details .statement-list li:has([data-receive-lesson]) { position: relative; cursor: pointer; }
+.billing-lesson-details [data-receive-lesson]::after { content: ''; position: absolute; inset: 0; }
+.billing-lesson-details .statement-list li:has([data-receive-lesson]:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+
 .billing-lesson-details .btn {
   padding-inline: .65rem;
 }

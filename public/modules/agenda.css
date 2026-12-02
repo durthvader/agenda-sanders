@@ -597,6 +597,11 @@
   white-space: nowrap;
 }
 
+.agenda-upcoming li { position: relative; cursor: pointer; }
+.agenda-upcoming .agenda-text-btn::after { content: ''; position: absolute; inset: 0; }
+.agenda-upcoming li:has(.agenda-text-btn:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.agenda-upcoming .agenda-text-btn:focus-visible { outline: none; }
+
 .agenda-estimate {
   display: flex;
   justify-content: space-between;
@@ -690,11 +695,13 @@
 }
 
 .student-row {
+  position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: .65rem;
   padding: .6rem .85rem;
+  cursor: pointer;
 }
 
 .student-row + .student-row {
@@ -730,6 +737,26 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+.student-row-heading .agenda-text-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.student-row-actions .btn,
+.student-row .phone-number {
+  position: relative;
+  z-index: 2;
+}
+
+.student-row:has(.student-row-heading .agenda-text-btn:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.student-row-heading .agenda-text-btn:focus-visible { outline: none; }
 
 .student-row-meta,
 .student-row-contact {

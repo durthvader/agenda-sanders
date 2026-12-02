@@ -353,7 +353,7 @@ function confirmationRows(lessons, students) {
     </div>`;
   return `
     <ul class="card lesson-list" role="list">${lessons.map((lesson) => `
-      <li class="lesson-list-row pending-row">
+      <li class="lesson-list-row pending-row" data-lesson-row="${e(lesson.id)}">
         ${lessonRowInfo(lesson, students)}
         <div class="lesson-row-actions">
           ${lesson.subject ? `<button class="btn lesson-row-action" type="button" data-review="${e(lesson.id)}" aria-label="Ajustar aula">Ajustar</button>` : ""}
@@ -372,7 +372,7 @@ function historyRows(filtered, students, limit) {
   return `
     <ul class="card lesson-list" role="list">
       ${filtered.slice(0, limit).map((lesson) => `
-        <li class="lesson-list-row lesson-history-row">
+        <li class="lesson-list-row lesson-history-row" data-lesson-row="${e(lesson.id)}">
           ${lessonRowInfo(lesson, students)}
           <button class="btn lesson-row-action" type="button" data-review="${e(lesson.id)}" aria-label="Editar resultado">Editar</button>
         </li>`).join("")}
@@ -413,11 +413,22 @@ export function renderLessons(root, ctx) {
 
   function bindActions(scope, items) {
     const lessons = lookup(items);
+    const openReview = (lesson) => openLessonResolution(lesson, ctx, { future: !lessonEnded(lesson, ctx), onSaved: (result) => onSaved(lesson, result) });
+    for (const row of scope.querySelectorAll('[data-lesson-row]')) {
+      const lesson = lessons.get(row.dataset.lessonRow);
+      if (!lesson) continue;
+      row.addEventListener('click', (event) => {
+        if (event.target.closest('button, a, input, select, textarea, label')) return;
+        const selection = window.getSelection();
+        if (selection && !selection.isCollapsed && row.contains(selection.anchorNode)) return;
+        openReview(lesson);
+      });
+    }
     for (const button of scope.querySelectorAll("[data-review], [data-confirm]")) {
       const lesson = lessons.get(button.dataset.review ?? button.dataset.confirm);
       button.addEventListener("click", async () => {
         if (button.dataset.review || !lesson.subject) {
-          openLessonResolution(lesson, ctx, { future: !lessonEnded(lesson, ctx), onSaved: (result) => onSaved(lesson, result) });
+          openReview(lesson);
           return;
         }
         const errorBox = button.closest(".pending-row").querySelector("[data-row-error]");

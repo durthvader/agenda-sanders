@@ -317,7 +317,8 @@ try {
   assert(firstContacts.every(contact => contact.studentId === studentId));
   assert.deepEqual(ana.contactIds, [payerId, otherId]);
   assert.deepEqual(ana.contactTypes, { [payerId]: 'pai', [otherId]: 'mae' });
-  await main.getByRole('button', { name: 'Ana Exemplo', exact: true }).click();
+  const anaRow = main.locator('.student-row').filter({ has: page.getByRole('button', { name: 'Ana Exemplo', exact: true }) });
+  await anaRow.click({ position: { x: 5, y: 5 } });
   assert.match(await dialog.innerText(), /Maria Exemplo · Mãe/);
   assert.match(await dialog.innerText(), /Responsável financeiro\s+João Exemplo/);
   await dialog.getByText(school.name, { exact: true }).waitFor();
@@ -337,7 +338,7 @@ try {
 
   await settingsNav.click();
   await schools.locator('summary').click();
-  await schools.getByRole('button', { name: 'Editar Colégio Horizonte', exact: true }).click();
+  await schools.locator('li').filter({ has: page.getByRole('button', { name: 'Editar Colégio Horizonte', exact: true }) }).click({ position: { x: 5, y: 5 } });
   await fill('name', 'Colégio Horizonte de Fortaleza');
   await submit();
   await page.reload();
@@ -639,6 +640,11 @@ try {
   await reviewTab.click();
   const beforeResultDraft = (await apiState()).revision;
   const resultDialog = page.getByRole('dialog', { name: 'Registrar resultado da aula', exact: true });
+  await main.locator('[data-lesson-row="' + lesson('11:00').id + '"]').click({ position: { x: 5, y: 5 } });
+  await resultDialog.waitFor();
+  assert.equal((await apiState()).revision, beforeResultDraft);
+  await resultDialog.getByRole('button', { name: 'Fechar', exact: true }).click();
+  await resultDialog.waitFor({ state: 'hidden' });
   await confirmFirstLesson.click();
   await resultDialog.getByRole('heading', { name: 'Registrar resultado da aula', exact: true }).tap();
   assert.equal(await resultDialog.isVisible(), true);
@@ -676,7 +682,7 @@ try {
   await editFirstResult.waitFor();
   await historyStudent.fill('Ana');
   await editFirstResult.waitFor();
-  await editFirstResult.click();
+  await main.locator('[data-lesson-row="' + lessonId + '"]').click({ position: { x: 5, y: 5 } });
   await dialog.getByRole('button', { name: 'Fechar', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
   assert.equal(await historyStudent.inputValue(), 'Ana');
@@ -782,7 +788,8 @@ try {
   const [partialReceipt] = (await apiState()).state.payments;
   assert.equal(partialReceipt.amountCents, 3000);
   assert.equal(partialReceipt.lessonId, lesson('09:00').id);
-  await openReport();
+  await billingStudent(studentId).click({ position: { x: 5, y: 5 } });
+  await reportBuilder.waitFor();
   await reportBuilder.getByText('Ana Exemplo', { exact: true }).waitFor();
   assert.equal(await reportBuilder.locator('[name="student"]').count(), 0);
   assert.equal(await reportPayerName.innerText(), 'João Exemplo');
@@ -1303,6 +1310,9 @@ try {
   await financeHistory.click();
   await monthCard.locator('[data-charge-details="' + sent.id + '"]').waitFor();
   assert.equal(await main.locator('[data-charge-pay], [data-payment-history]').count(), 0);
+  await monthCard.locator('[data-charge-details="' + sent.id + '"]').locator('xpath=ancestor::li').click({ position: { x: 5, y: 5 } });
+  await reportPreview.waitFor();
+  await closeDialog(reportPreview);
 
   await nav('Receber').click();
   await waitForView('Recebimentos');
@@ -1310,7 +1320,7 @@ try {
   assert.match(await financeTotal(), /R\$\s*1\.000,00/);
   const openReceiptsCount = await main.locator('[data-charge-pay]').count();
   await assertFinanceBadge('Receber', openReceiptsCount);
-  await payCharge(sent.id);
+  await monthCard.locator('[data-charge-pay="' + sent.id + '"]').locator('xpath=ancestor::li').click({ position: { x: 5, y: 5 } });
   assert.match(await paymentDialog.locator('[data-batch-summary]').innerText(), /20 aulas.*1\.000,00/);
   await paymentDialog.getByRole('heading', { name: 'Registrar pagamento', exact: true }).tap();
   assert.equal(await paymentDialog.isVisible(), true);
@@ -1409,7 +1419,7 @@ try {
   await waitForView('Recebimentos');
   await payCharge(secondCharge.id);
   await paymentDialog.locator('[data-receive-lessons] summary').click();
-  await paymentDialog.locator(`[data-receive-lesson="${otherMonthId}"]`).click();
+  await paymentDialog.locator(`[data-receive-lesson="${otherMonthId}"]`).locator('xpath=ancestor::li').click({ position: { x: 5, y: 5 } });
   await waitForView('Aulas');
   await paymentDialog.waitFor({ state: 'hidden' });
   const chargedLesson = main.locator(`[data-review="${otherMonthId}"]`);

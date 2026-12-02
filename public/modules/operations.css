@@ -83,10 +83,18 @@
   align-items: center;
   gap: .5rem;
   padding: .55rem .75rem;
+  cursor: pointer;
 }
 
 .lesson-list-row + .lesson-list-row {
   border-top: 1px solid var(--line);
+}
+
+.lesson-list-row:has(button:focus-visible),
+.billing-group:has(.billing-row-action:focus-visible),
+.settings-compact-list li:has(.settings-list-edit:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .lesson-row-info {
@@ -272,11 +280,20 @@
 }
 
 .billing-group {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: clamp(.45rem, 2vw, 1rem);
   padding: .65rem .9rem;
+  cursor: pointer;
+}
+
+.billing-group .billing-row-action::after,
+.settings-compact-list .settings-list-edit::after {
+  content: "";
+  position: absolute;
+  inset: 0;
 }
 
 .billing-group + .billing-group {
@@ -859,12 +876,14 @@
 }
 
 .settings-compact-list li {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: .55rem;
   padding-block: .22rem;
   border-top: 1px solid var(--line);
+  cursor: pointer;
 }
 
 .settings-compact-list li:has(time) {
