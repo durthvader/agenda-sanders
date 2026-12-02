@@ -1,4 +1,5 @@
-import { addDays, brl, dateLabel, e, errors, valueCents } from "./ui.js";
+import { addDays, brl, connectSubjectField, dateLabel, durationInputRules, e, errors,
+  isLessonDuration, subjectField, valueCents } from "./ui.js";
 import { createBillingPdf, loadBillingPdf } from "./billing-pdf.js";
 
 const statusLabels = {
@@ -59,20 +60,28 @@ function formError(form, error) {
 
 export function openLessonResolution(lesson, ctx, { future = false, onSaved = ctx.redraw } = {}) {
   const charge = lesson.estimateCents ?? priceFor(lesson, lesson.duration);
-  const dialog = ctx.dialog("Registrar resultado da aula", `
-    <p class="muted">${e(dateLabel(lesson.date))} às ${e(lesson.time)} · ${e(lesson.subject)}</p>
+  const editing = lesson.status !== "scheduled";
+  const replaced = editing && (lesson.status === "rescheduled" || Boolean(lesson.replacementId));
+  const statuses = replaced ? [lesson.status] : future
+    ? ["cancelled", "rescheduled"] : ["completed", "cancelled", "no-show", "rescheduled"];
+  const initialStatus = editing ? lesson.status : statuses[0];
+  const initialDuration = lesson.actualDuration || lesson.duration;
+  const initialCharge = editing ? (lesson.chargeCents ?? charge) : future ? 0 : charge;
+  const paidCents = ctx.state.payments.filter((payment) => payment.lessonId === lesson.id)
+    .reduce((sum, payment) => sum + payment.amountCents, 0);
+  const canReopen = editing && !replaced && !paidCents;
+  const dialog = ctx.dialog(editing ? "Editar resultado" : "Registrar resultado da aula", `
+    <p class="muted">${e(dateLabel(lesson.date))} às ${e(lesson.time)} · ${e(lesson.subject || "Matéria a definir")}</p>
     <form class="stack resolution-form">
       <label class="field">Resultado
         <select name="status">
-          ${future ? "" : '<option value="completed">Realizada</option>'}
-          <option value="cancelled">Cancelada</option>
-          ${future ? "" : '<option value="no-show">Falta</option>'}
-          <option value="rescheduled">Remarcada</option>
+          ${statuses.map((status) => `<option value="${e(status)}"${status === initialStatus ? " selected" : ""}>${e(statusLabels[status])}</option>`).join("")}
         </select>
       </label>
-      <fieldset data-duration class="form-fields">
+      <fieldset data-completed class="form-fields stack">
+        ${subjectField(ctx.state.lessons, lesson.subject)}
         <label class="field">Duração real em minutos
-          <input name="actualDuration" type="number" min="1" max="1440" value="${e(lesson.duration)}" required>
+          <input name="actualDuration" type="number" ${durationInputRules(initialDuration)} value="${e(initialDuration)}" required>
         </label>
       </fieldset>
       <fieldset data-author class="form-fields" hidden disabled>
@@ -94,30 +103,40 @@ export function openLessonResolution(lesson, ctx, { future = false, onSaved = ct
       </fieldset>
       <fieldset data-reason class="form-fields" hidden disabled>
         <label class="field">Motivo (opcional)
-          <textarea name="reason" rows="2" maxlength="400"></textarea>
+          <textarea name="reason" rows="2" maxlength="400">${e(lesson.reason)}</textarea>
         </label>
       </fieldset>
       <label class="field">Valor a cobrar em reais
-        <input name="chargeCents" type="text" inputmode="decimal" value="${e(inputAmount(charge))}" required>
+        <input name="chargeCents" type="text" inputmode="decimal" value="${e(inputAmount(initialCharge))}" required>
       </label>
+      ${paidCents ? `<p class="muted">Já foram recebidos ${e(brl(paidCents))} por esta aula.</p>` : ""}
       <p class="muted" data-replacement-note hidden>O valor acima é da aula original. A nova aula terá seu próprio valor.</p>
       <div class="adjustment-actions" data-charge-actions hidden>
         <button class="btn subtle" data-no-charge type="button">Dispensar cobrança</button>
         <button class="btn subtle" data-planned-charge type="button">Cobrar ${e(brl(charge))}</button>
       </div>
       <p class="form-error" role="alert" tabindex="-1" data-error></p>
-      <div class="actions"><button class="btn primary" type="submit">Salvar resultado</button></div>
+      <div class="actions">
+        ${canReopen ? '<button class="btn subtle" type="button" data-reopen>Desfazer confirmação</button>' : ""}
+        <button class="btn primary" type="submit">Salvar resultado</button>
+      </div>
     </form>
   `);
 
   const form = dialog.querySelector("form");
   const fields = form.elements;
-  const durationField = form.querySelector("[data-duration]");
+  const selectedSubject = connectSubjectField(form);
+  const completedFields = form.querySelector("[data-completed]");
   const authorField = form.querySelector("[data-author]");
   const reasonField = form.querySelector("[data-reason]");
   const replacementField = form.querySelector("[data-replacement]");
   const replacementNote = form.querySelector("[data-replacement-note]");
   const chargeActions = form.querySelector("[data-charge-actions]");
+  const submit = form.querySelector("button[type=submit]");
+  const reopen = form.querySelector("[data-reopen]");
+  if (lesson.cancelledBy) {
+    fields.cancelledBy.value = ["student", "teacher", "other"].includes(lesson.cancelledBy) ? lesson.cancelledBy : "other";
+  }
   let editedCharge = false;
 
   function toggle(field, visible) {
@@ -125,24 +144,29 @@ export function openLessonResolution(lesson, ctx, { future = false, onSaved = ct
     field.disabled = !visible;
   }
 
-  function changeStatus() {
+  function showStatus() {
     const status = fields.status.value;
     const completed = status === "completed";
-    toggle(durationField, completed);
+    toggle(completedFields, completed);
     toggle(authorField, status === "cancelled");
     toggle(reasonField, !completed);
-    toggle(replacementField, status === "rescheduled");
-    replacementNote.hidden = status !== "rescheduled";
+    const needsReplacement = status === "rescheduled" && !replaced;
+    toggle(replacementField, needsReplacement);
+    replacementNote.hidden = !needsReplacement;
     chargeActions.hidden = completed;
-    editedCharge = false;
-    const amount = completed ? priceFor(lesson, Number(fields.actualDuration.value)) : 0;
-    fields.chargeCents.value = inputAmount(amount);
   }
 
-  fields.status.addEventListener("change", changeStatus);
+  fields.status.addEventListener("change", () => {
+    showStatus();
+    editedCharge = false;
+    const amount = fields.status.value === "completed" ? priceFor(lesson, Number(fields.actualDuration.value)) : 0;
+    fields.chargeCents.value = inputAmount(Math.max(paidCents, amount));
+  });
+
   fields.actualDuration.addEventListener("input", () => {
-    if (!editedCharge && fields.actualDuration.value) {
-      fields.chargeCents.value = inputAmount(priceFor(lesson, Number(fields.actualDuration.value)));
+    const minutes = Number(fields.actualDuration.value);
+    if (!editedCharge && (isLessonDuration(minutes) || minutes === initialDuration)) {
+      fields.chargeCents.value = inputAmount(priceFor(lesson, minutes));
     }
   });
   fields.chargeCents.addEventListener("input", () => { editedCharge = true; });
@@ -152,12 +176,31 @@ export function openLessonResolution(lesson, ctx, { future = false, onSaved = ct
   form.querySelector("[data-planned-charge]").addEventListener("click", () => {
     fields.chargeCents.value = inputAmount(charge);
   });
-  changeStatus();
+  showStatus();
+
+  async function saveResult(result, message) {
+    submit.disabled = true;
+    if (reopen) reopen.disabled = true;
+    try {
+      await ctx.write(editing ? "lesson.revise" : "lesson.resolve", result);
+      dialog.close();
+      ctx.toast(message);
+      onSaved();
+    } catch (error) {
+      formError(form, error);
+    } finally {
+      submit.disabled = false;
+      if (reopen) reopen.disabled = false;
+    }
+  }
+
+  reopen?.addEventListener("click", () => {
+    const message = future ? "Aula voltou à agenda." : "Aula voltou às pendências.";
+    void saveResult({ id: lesson.id, status: "scheduled" }, message);
+  });
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const submit = form.querySelector("button[type=submit]");
-    submit.disabled = true;
     try {
       const data = new FormData(form);
       const status = data.get("status");
@@ -165,22 +208,21 @@ export function openLessonResolution(lesson, ctx, { future = false, onSaved = ct
       if (!Number.isInteger(chargeCents) || chargeCents < 0) {
         throw new Error("Informe um valor igual ou maior que zero.");
       }
+      if (chargeCents < paidCents) throw new Error("O valor deve cobrir o total já recebido de " + brl(paidCents) + ".");
       const result = { id: lesson.id, status, chargeCents };
-      if (status === "completed") result.actualDuration = Number(data.get("actualDuration"));
+      if (status === "completed") {
+        result.actualDuration = Number(data.get("actualDuration"));
+        result.subject = selectedSubject();
+      }
       if (data.has("cancelledBy")) result.cancelledBy = data.get("cancelledBy");
       if (data.has("reason")) result.reason = data.get("reason");
-      if (status === "rescheduled") {
+      if (status === "rescheduled" && !replaced) {
         result.replacement = { date: data.get("replacementDate"), time: data.get("replacementTime") };
       }
 
-      await ctx.write("lesson.resolve", result);
-      dialog.close();
-      ctx.toast(status === "rescheduled" ? "Aula remarcada." : "Resultado salvo.");
-      onSaved();
+      await saveResult(result, status === "rescheduled" && !replaced ? "Aula remarcada." : "Resultado salvo.");
     } catch (error) {
       formError(form, error);
-    } finally {
-      submit.disabled = false;
     }
   });
 
@@ -206,7 +248,7 @@ export function renderPending(root, ctx) {
           <div class="operation-main">
             <p class="operation-time">${e(dateLabel(lesson.date, fullDate))} às ${e(lesson.time)}</p>
             <h2>${e(studentName(students, lesson))}</h2>
-            <p class="muted">${e(lesson.subject)} · ${e(durationText(lesson.duration))} · ${e(brl(lesson.estimateCents ?? priceFor(lesson, lesson.duration)))}</p>
+            <p class="muted">${e(lesson.subject || "Matéria a definir")} · ${e(durationText(lesson.duration))} · ${e(brl(lesson.estimateCents ?? priceFor(lesson, lesson.duration)))}</p>
             <p class="form-error" role="alert" data-row-error></p>
           </div>
           <div class="actions">
@@ -228,27 +270,45 @@ export function renderPending(root, ctx) {
             <li class="list-row operation-row">
               <div>
                 <strong>${e(studentName(students, lesson))}</strong>
-                <p class="muted">${e(dateLabel(lesson.date, fullDate))} às ${e(lesson.time)} · ${e(lesson.subject)}</p>
+                <p class="muted">${e(dateLabel(lesson.date, fullDate))} às ${e(lesson.time)} · ${e(lesson.subject || "Matéria a definir")}</p>
               </div>
-              <div class="operation-side"><span class="badge">${e(statusLabels[lesson.status])}</span>
-                <strong>${e(brl(lesson.chargeCents ?? 0))}</strong>
+              <div class="validated-actions">
+                <div class="operation-side"><span class="badge">${e(statusLabels[lesson.status])}</span>
+                  <strong>${e(brl(lesson.chargeCents ?? 0))}</strong>
+                </div>
+                <button class="btn subtle" type="button" data-review="${e(lesson.id)}">Editar resultado</button>
               </div>
             </li>`).join("")}
         </ul>
       </details>` : ""}
   `;
 
-  const lessons = lookup(pending);
+  const lessons = lookup([...pending, ...history]);
   root.querySelector("[data-agenda]")?.addEventListener("click", () => ctx.navigate("agenda"));
 
   for (const button of root.querySelectorAll("[data-review]")) {
-    button.addEventListener("click", () => openLessonResolution(lessons.get(button.dataset.review), ctx));
+    button.addEventListener("click", () => {
+      const lesson = lessons.get(button.dataset.review);
+      const inHistory = lesson.status !== "scheduled";
+      openLessonResolution(lesson, ctx, {
+        future: !lessonEnded(lesson, ctx),
+        onSaved: () => {
+          ctx.redraw();
+          const historyPanel = root.querySelector(".operation-history");
+          if (inHistory && historyPanel) historyPanel.open = true;
+        },
+      });
+    });
     if (button.dataset.review === ctx.params?.lessonId) button.focus();
   }
 
   for (const button of root.querySelectorAll("[data-confirm]")) {
     button.addEventListener("click", async () => {
       const lesson = lessons.get(button.dataset.confirm);
+      if (!lesson.subject) {
+        openLessonResolution(lesson, ctx);
+        return;
+      }
       const errorBox = button.closest("article").querySelector("[data-row-error]");
       button.disabled = true;
       errorBox.textContent = "";
@@ -302,7 +362,7 @@ function ledger(state) {
 
 function openPayment(item, ctx, onSaved) {
   const dialog = ctx.dialog("Registrar recebimento", `
-    <p><strong>${e(item.student)}</strong> · ${e(item.subject)}<br>
+    <p><strong>${e(item.student)}</strong>${item.subject ? " · " + e(item.subject) : ""}<br>
     <span class="muted">${e(dateLabel(item.date))} · Saldo de ${e(brl(item.balanceCents))}</span></p>
     <form class="stack">
       <div class="field-grid">
@@ -375,7 +435,7 @@ function billingTable(items, selectable, checked) {
               <div class="billing-lesson">
                 ${selectable && item.balanceCents > 0 ? `
                   <input type="checkbox" data-item="${e(item.id)}" aria-label="Incluir aula de ${e(item.student)} de ${e(dateLabel(item.date))} às ${e(item.time)} no PDF" ${checked.has(item.id) ? "checked" : ""}>` : ""}
-                <div><strong>${e(item.student)}</strong><span class="muted">${e(dateLabel(item.date, fullDate))} às ${e(item.time)} · ${e(item.subject)}${item.status !== "completed" ? " · " + e(statusLabels[item.status]) : ""}</span></div>
+                <div><strong>${e(item.student)}</strong><span class="muted">${e(dateLabel(item.date, fullDate))} às ${e(item.time)}${item.subject ? " · " + e(item.subject) : ""}${item.status !== "completed" ? " · " + e(statusLabels[item.status]) : ""}</span></div>
               </div>
             </th>
             <td data-title="Cobrado">${e(brl(item.chargeCents))}</td>
@@ -401,7 +461,7 @@ async function openStatement(items, ctx) {
     <ul class="operation-list statement-list">
       ${items.map((item) => `
         <li class="list-row operation-row">
-          <div><strong>${e(item.student)}</strong><p class="muted">${e(dateLabel(item.date, fullDate))} às ${e(item.time)} · ${e(item.subject)}${item.status !== "completed" ? " · " + e(statusLabels[item.status]) : ""}</p></div>
+          <div><strong>${e(item.student)}</strong><p class="muted">${e(dateLabel(item.date, fullDate))} às ${e(item.time)}${item.subject ? " · " + e(item.subject) : ""}${item.status !== "completed" ? " · " + e(statusLabels[item.status]) : ""}</p></div>
           <strong>${e(brl(item.balanceCents))}</strong>
         </li>`).join("")}
     </ul>
@@ -606,7 +666,7 @@ function topRanks(lessons, selectLabel, selectKey = (_, label) => label) {
   return [...counts.values()].sort(([a, n], [b, m]) => m - n || a.localeCompare(b, "pt-BR")).slice(0, 5);
 }
 
-function rankCard(title, ranks) {
+function rankCard(title, ranks, empty = "Nenhuma aula realizada no período.") {
   return `
     <section class="card rank-card">
       <h2>${e(title)}</h2>
@@ -614,7 +674,7 @@ function rankCard(title, ranks) {
         ${ranks.map(([label, value]) => `
           <li><div><span>${e(label)}</span><strong>${value}</strong></div>
           <progress max="${ranks[0][1]}" value="${value}" aria-label="${e(label)}"></progress></li>`).join("")}
-      </ol>` : '<p class="muted">Nenhuma aula realizada no período.</p>'}
+      </ol>` : `<p class="muted">${e(empty)}</p>`}
     </section>`;
 }
 
@@ -668,7 +728,7 @@ export function renderInsights(root, ctx) {
           <strong>${e(value)}</strong>${note ? '<span class="muted metric-note">' + e(note) + "</span>" : ""}</div>`).join("")}
       </div>
       <div class="insight-ranks">
-        ${rankCard("Matérias mais dadas", topRanks(completed, (lesson) => lesson.subject, (_, label) => label.toLocaleLowerCase("pt-BR")))}
+        ${rankCard("Matérias mais dadas", topRanks(completed, (lesson) => lesson.subject, (_, label) => label.toLocaleLowerCase("pt-BR")), "Nenhuma matéria registrada no período.")}
         ${rankCard("Alunos com mais aulas", topRanks(completed, (lesson) => studentName(students, lesson), (lesson) => lesson.studentId))}
         ${rankCard("Horários mais usados", topRanks(completed, (lesson) => lesson.time.slice(0, 2) + "h"))}
       </div>

@@ -19,15 +19,15 @@ Abra [a agenda local](http://127.0.0.1:8787/) e entre com a chave gerada na prim
 
 ## Uso diário
 
-- Em **Alunos**, cadastre o aluno, os contatos e quem paga. Um contato pode ser vinculado a mais de um aluno. Ao inativar um aluno, você preserva as aulas e cobranças existentes e retira o cadastro das opções de novas aulas.
-- Em **Agenda**, escolha um dia ou comece pela ficha do aluno. As faixas de disponibilidade mostram quando você costuma dar aulas. Bloqueios e aulas agendadas impedem gravar horários sobrepostos. Uma série semanal salva todas as ocorrências juntas e permite pular datas. Editar uma aula da série altera só aquela ocorrência.
-- Em **Pendências**, confirme a duração real e o valor depois que o horário terminar. Você pode cancelar ou remarcar pela própria agenda antes do horário. Na remarcação sem taxa, a cobrança fica para a nova aula quando ela for confirmada. O histórico preserva o vínculo entre as duas datas.
+- Em **Alunos**, vincule os contatos, escolha o parentesco e marque um único responsável financeiro. O app usa esse contato no PDF das novas aulas. Um contato pode ser vinculado a mais de um aluno. Ao inativar um aluno, você preserva as aulas e cobranças existentes e retira o cadastro das opções de novas aulas.
+- Em **Agenda**, escolha um dia ou comece pela ficha do aluno. Escolha a matéria ou use **Definir depois** para preencher na confirmação. A duração inicial é de 90 minutos e pode ser ajustada em blocos de 30 minutos. O preço padrão fica na ficha do aluno e pode ser ajustado por aula. As faixas de disponibilidade mostram quando você costuma dar aulas. Bloqueios e aulas agendadas impedem gravar horários sobrepostos. Uma série semanal salva todas as ocorrências juntas e permite pular datas. Editar uma aula da série altera só aquela ocorrência.
+- Em **Pendências**, confirme a duração real e o valor depois que o horário terminar. Em **Últimas aulas validadas**, use **Editar resultado** para corrigir a matéria, o resultado ou a cobrança. Você pode desfazer a confirmação enquanto a aula estiver sem pagamento e sem remarcação vinculada. Você também pode cancelar ou remarcar pela própria agenda antes do horário. Na remarcação sem taxa, a cobrança fica para a nova aula quando ela for confirmada.
 - Em **Cobranças**, acompanhe o saldo por aluno ou responsável, registre pagamentos até o valor em aberto e revise o PDF antes de compartilhar. A data do recebimento segue o fuso da agenda. Se o celular permitir compartilhar arquivos, use o menu de compartilhamento. Você também pode baixar o PDF.
 - Em **Indicadores**, as aulas entram pelo dia agendado e os pagamentos pelo dia do recebimento. O saldo mostra o que está em aberto hoje nas aulas do período. O ticket médio divide o valor cobrado pelas aulas realizadas pelo número dessas aulas. A taxa de cancelamento divide os cancelamentos pelo total de aulas com resultado registrado.
 
 Em **Ajustes**, o fuso começa em `America/Fortaleza`. Ao alterá-lo, os horários locais das aulas agendadas e dos bloqueios permanecem iguais e o sistema recalcula quando eles ocorrem. As aulas com resultado registrado preservam as datas e os horários gravados.
 
-Cadastre as datas dos feriados que você quer usar. Se houver mais de um ajuste de preço aplicável, vale o maior percentual. As faixas de horário usam o início da aula. O valor por hora, o ajuste aplicado e o contato financeiro ficam registrados por aula.
+O app multiplica o valor por 30 minutos pela quantidade de blocos. Com R$ 30 por bloco, uma aula de 90 minutos custa R$ 90 antes dos ajustes. Cadastre as datas dos feriados que você quer usar. Se houver mais de um ajuste de preço aplicável, vale o maior percentual. As faixas de horário usam o início da aula. O preço, o ajuste aplicado e o contato financeiro ficam registrados por aula.
 
 ## Testes e manutenção
 

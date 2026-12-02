@@ -1,4 +1,4 @@
-import { e, brl, dateLabel, errors, valueCents } from './ui.js'
+import { e, brl, dateLabel, defaultLessonDuration, durationInputRules, errors, halfHourPrice, hourlyRateCents } from './ui.js'
 
 let filter = 'active'
 let search = ''
@@ -10,6 +10,13 @@ const historyStatus = {
   cancelled: 'Cancelada',
   'no-show': 'Falta',
   rescheduled: 'Remarcada'
+}
+const contactTypes = {
+  pai: 'Pai',
+  mae: 'Mãe',
+  avos: 'Avô ou avó',
+  tios: 'Tio ou tia',
+  outro: 'Outro'
 }
 
 function normalized(value) {
@@ -39,7 +46,7 @@ function financialContact(student, ctx) {
 
 function studentCard(student, ctx) {
   const payer = financialContact(student, ctx)
-  const details = [student.subject, student.duration ? `${student.duration} min` : '', student.rateCents != null ? `${brl(student.rateCents)}/h` : ''].filter(Boolean)
+  const details = [student.duration ? `${student.duration} min` : '', student.rateCents != null ? `R$ ${halfHourPrice(student.rateCents)} por 30 min` : ''].filter(Boolean)
   return `
     <li class="card student-card">
       <div class="student-card-top">
@@ -121,7 +128,7 @@ export function renderStudents(root, ctx) {
 }
 
 function showStudent(ctx, student) {
-  const parents = labels(student, ctx)
+  const contacts = labels(student, ctx)
   const payer = financialContact(student, ctx)
   const lessons = ctx.state.lessons.filter(lesson => lesson.studentId === student.id)
     .sort((a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time))
@@ -130,13 +137,16 @@ function showStudent(ctx, student) {
       <div><span>Cadastro</span><p>${e(savedDate(student, ctx))} · ${student.active ? 'Ativo' : 'Inativo'}</p></div>
       ${student.phone ? `<div><span>Telefone</span><p>${e(student.phone)}</p></div>` : ''}
       ${student.address ? `<div><span>Endereço</span><p>${e(student.address)}</p></div>` : ''}
-      ${parents.length ? `<div><span>Pais e responsáveis</span><ul>${parents.map(contact => `<li>${e(contact.name)}${contact.phone ? ` · ${e(contact.phone)}` : ''}</li>`).join('')}</ul></div>` : ''}
+      ${contacts.length ? `<div><span>Contatos</span><ul>${contacts.map(contact => {
+        const type = contactTypes[student.contactTypes?.[contact.id]]
+        return `<li>${[contact.name, type, contact.phone].filter(Boolean).map(e).join(' · ')}</li>`
+      }).join('')}</ul></div>` : ''}
       <div><span>Responsável financeiro</span><p>${payer ? e(payer.name) + (payer.phone ? ' · ' + e(payer.phone) : '') : 'O próprio aluno'}</p></div>
     </div>
     <section class="student-history">
       <h3>Histórico de aulas</h3>
       ${lessons.length ? `<ul class="student-history-list">${lessons.map(lesson => `
-        <li><div><strong>${e(lesson.subject)}</strong><span>${e(dateLabel(lesson.date, shortDate))} · ${e(lesson.time)}</span></div>
+        <li><div><strong>${e(lesson.subject || 'Matéria a definir')}</strong><span>${e(dateLabel(lesson.date, shortDate))} · ${e(lesson.time)}</span></div>
           <div><span>${historyStatus[lesson.status]}</span>${lesson.chargeCents != null ? `<strong>${e(brl(lesson.chargeCents))}</strong>` : ''}</div>
         </li>`).join('')}</ul>` : '<p class="empty">Ainda não há aulas para este aluno.</p>'}
     </section>
@@ -154,22 +164,48 @@ function showStudent(ctx, student) {
   })
 }
 
-function moneyInput(cents) {
-  return cents == null ? '' : (cents / 100).toFixed(2).replace('.', ',')
+function contactTypeOptions(current = '') {
+  return '<option value="">Sem tipo definido</option>' + Object.entries(contactTypes)
+    .map(([type, label]) => `<option value="${type}" ${type === current ? 'selected' : ''}>${label}</option>`).join('')
 }
 
-function contactFields(contacts, contactIds, financialId) {
-  return `<fieldset class="field wide student-contact-picker">
-      <legend>Pais e responsáveis</legend>
-      ${contacts.length ? `<div class="student-contact-list">${contacts.map(contact => `<label><input type="checkbox" name="contactIds" value="${e(contact.id)}" ${contactIds.includes(contact.id) ? 'checked' : ''}> <span>${e(contact.name)}${contact.phone ? `<small>${e(contact.phone)}</small>` : ''}</span></label>`).join('')}</div>` : '<p class="muted">Cadastre um contato para vinculá-lo ao aluno.</p>'}
+function contactFields(contacts, linked, financialId) {
+  const linkedContacts = contacts.filter(contact => linked.has(contact.id))
+  const available = contacts.filter(contact => !linked.has(contact.id))
+  return `<fieldset class="student-payer-group">
+      <legend>Responsável financeiro</legend>
+      <p class="muted student-payer-hint">O PDF das próximas aulas sai no nome da pessoa marcada.</p>
+      <label class="student-payer-option">
+        <input type="radio" name="financialContactId" value="" ${financialId ? '' : 'checked'}> O próprio aluno
+      </label>
+      ${linkedContacts.length ? `<ul class="student-linked-contacts">${linkedContacts.map(contact => `
+        <li class="student-linked-contact" data-linked-contact="${e(contact.id)}">
+          <div class="student-linked-contact-heading">
+            <div class="student-linked-contact-name"><strong>${e(contact.name)}</strong>${contact.phone ? `<small>${e(contact.phone)}</small>` : ''}</div>
+            <div class="student-linked-contact-actions">
+              <button class="btn subtle" type="button" data-edit-contact="${e(contact.id)}" aria-label="Editar ${e(contact.name)}">Editar</button>
+              <button class="btn subtle" type="button" data-unlink-contact="${e(contact.id)}" aria-label="Desvincular ${e(contact.name)}">Desvincular</button>
+            </div>
+          </div>
+          <label class="field">Tipo de contato<select data-contact-type="${e(contact.id)}" aria-label="Tipo de contato de ${e(contact.name)}">${contactTypeOptions(linked.get(contact.id))}</select></label>
+          <label class="student-payer-option">
+            <input type="radio" name="financialContactId" value="${e(contact.id)}" ${financialId === contact.id ? 'checked' : ''} aria-label="Marcar ${e(contact.name)} como responsável financeiro"> Responsável financeiro
+          </label>
+        </li>`).join('')}</ul>` : ''}
     </fieldset>
-    <label class="field wide">Responsável financeiro<select name="financialContactId">
-      <option value="">O próprio aluno</option>
-      ${contacts.map(contact => `<option value="${e(contact.id)}" ${contact.id === financialId ? 'selected' : ''}>${e(contact.name)}${contact.phone ? ` · ${e(contact.phone)}` : ''}</option>`).join('')}
-    </select></label>`
+    ${available.length ? `<div class="student-contact-link">
+      <label class="field">Contato já cadastrado<select data-contact-pick>
+        <option value="">Selecione um contato</option>
+        ${available.map(contact => `<option value="${e(contact.id)}">${e(contact.name)}${contact.phone ? ` · ${e(contact.phone)}` : ''}</option>`).join('')}
+      </select></label>
+      <button class="btn subtle" type="button" data-link-contact disabled>Vincular contato</button>
+    </div>` : ''}`
 }
 
 function openStudent(ctx, student = {}) {
+  const linked = new Map(labels(student, ctx).map(contact => [contact.id, student.contactTypes?.[contact.id] || '']))
+  let financialId = financialContact(student, ctx)?.id ?? ''
+  if (financialId && !linked.has(financialId)) linked.set(financialId, student.contactTypes?.[financialId] || '')
   const dialog = ctx.dialog(student.id ? 'Editar ficha' : 'Novo aluno', `
     <form class="stack student-form">
       <div class="field-grid">
@@ -184,23 +220,23 @@ function openStudent(ctx, student = {}) {
       <section class="student-form-section">
         <h3>Padrões das aulas</h3>
         <div class="field-grid">
-          <label class="field">Matéria<input name="subject" maxlength="120" value="${e(student.subject || '')}"></label>
-          <label class="field">Duração em minutos<input type="number" name="duration" min="1" max="1440" value="${e(student.duration || 60)}"></label>
-          <label class="field">Valor por hora em R$<input name="rate" inputmode="decimal" value="${e(moneyInput(student.rateCents))}"></label>
+          <label class="field">Duração em minutos<input type="number" name="duration" ${durationInputRules(student.duration)} value="${e(student.duration ?? defaultLessonDuration)}"></label>
           <label class="field">Local<select name="location">
             <option value="presencial" ${student.location === 'online' ? '' : 'selected'}>Presencial</option>
             <option value="online" ${student.location === 'online' ? 'selected' : ''}>Online</option>
           </select></label>
+          <label class="field wide">Valor padrão por 30 min em R$<input name="rate" inputmode="decimal" value="${e(halfHourPrice(student.rateCents))}"></label>
         </div>
       </section>
       <section class="student-form-section">
         <h3>Contatos</h3>
-        <div class="field-grid" data-contact-fields>${contactFields(sorted(ctx.state.contacts), student.contactIds || [], student.financialContactId)}</div>
+        <div data-contact-fields></div>
         <details class="student-new-contact">
           <summary>Cadastrar contato</summary>
           <div class="field-grid">
             <label class="field">Nome do contato<input name="newContactName" maxlength="120" autocomplete="off"></label>
             <label class="field">Telefone do contato<input type="tel" name="newContactPhone" maxlength="30" autocomplete="off"></label>
+            <label class="field wide">Tipo de contato<select name="newContactType">${contactTypeOptions()}</select></label>
           </div>
           <div class="actions"><button type="button" class="btn subtle" data-save-contact>Salvar contato</button></div>
           <p class="notice agenda-form-warning" data-contact-error hidden role="alert"></p>
@@ -215,12 +251,50 @@ function openStudent(ctx, student = {}) {
   const form = dialog.querySelector('form')
   const submit = form.querySelector('[type="submit"]')
   const contactButton = form.querySelector('[data-save-contact]')
+  const contactArea = form.querySelector('[data-contact-fields]')
+  const drawContacts = () => {
+    contactArea.innerHTML = contactFields(sorted(ctx.state.contacts), linked, financialId)
+  }
+  const focusType = id => contactArea.querySelector(`[data-contact-type="${CSS.escape(id)}"]`)?.focus()
+  contactArea.onchange = event => {
+    const field = event.target
+    if (field.matches('[data-contact-type]')) linked.set(field.dataset.contactType, field.value)
+    else if (field.name === 'financialContactId') financialId = field.value
+    else if (field.matches('[data-contact-pick]')) contactArea.querySelector('[data-link-contact]').disabled = !field.value
+  }
+  contactArea.onclick = event => {
+    const button = event.target.closest('button')
+    if (button?.matches('[data-link-contact]')) {
+      const id = contactArea.querySelector('[data-contact-pick]').value
+      if (!id) return
+      linked.set(id, '')
+      drawContacts()
+      focusType(id)
+    } else if (button?.matches('[data-edit-contact]')) {
+      const id = button.dataset.editContact
+      const contact = ctx.state.contacts.find(item => item.id === id)
+      if (!contact) return
+      openContact(ctx, contact, saved => {
+        if (!saved || !dialog.open) return
+        drawContacts()
+        contactArea.querySelector(`[data-edit-contact="${CSS.escape(id)}"]`)?.focus()
+      })
+    } else if (button?.matches('[data-unlink-contact]')) {
+      const { unlinkContact } = button.dataset
+      linked.delete(unlinkContact)
+      if (financialId === unlinkContact) financialId = ''
+      drawContacts()
+      contactArea.querySelector('[data-contact-pick]')?.focus()
+    }
+  }
+  drawContacts()
   form.querySelector('[data-close]').onclick = () => dialog.close()
   contactButton.onclick = async () => {
     const name = form.elements.namedItem('newContactName')
     const phone = form.elements.namedItem('newContactPhone')
+    const type = form.elements.namedItem('newContactType')
+    const selectedType = type.value
     const alert = form.querySelector('[data-contact-error]')
-    const data = new FormData(form)
     contactButton.disabled = true
     submit.disabled = true
     alert.hidden = true
@@ -228,14 +302,13 @@ function openStudent(ctx, student = {}) {
       const contactName = name.value.trim()
       if (!contactName) throw new Error('Informe o nome do contato.')
       const contact = await ctx.write('contact.save', { name: contactName, phone: phone.value.trim() })
-      const selected = data.getAll('contactIds')
-      if (contact) selected.push(contact.id)
-      form.querySelector('[data-contact-fields]').innerHTML = contactFields(
-        sorted(ctx.state.contacts), selected, data.get('financialContactId')
-      )
+      linked.set(contact.id, selectedType)
+      drawContacts()
       name.value = ''
       phone.value = ''
+      type.value = ''
       form.querySelector('.student-new-contact').open = false
+      focusType(contact.id)
       ctx.toast('Contato salvo.')
     } catch (error) {
       alert.textContent = error.message || 'Falha ao salvar contato.'
@@ -250,17 +323,17 @@ function openStudent(ctx, student = {}) {
     const data = new FormData(form)
     const record = {
       name: data.get('name'), phone: data.get('phone'), address: data.get('address'),
-      active: data.get('active') === 'true', subject: data.get('subject'), location: data.get('location'),
-      duration: Number(data.get('duration')) || 60, contactIds: data.getAll('contactIds'),
-      financialContactId: data.get('financialContactId') || null
+      active: data.get('active') === 'true', location: data.get('location'),
+      duration: Number(data.get('duration')) || defaultLessonDuration,
+      contactIds: [...linked.keys()], contactTypes: Object.fromEntries(linked), financialContactId: financialId || null
     }
     if (student.id) record.id = student.id
     submit.disabled = true
     contactButton.disabled = true
     try {
       const rate = String(data.get('rate')).trim()
-      record.rateCents = rate ? valueCents(rate) : 0
-      if (!Number.isFinite(record.rateCents)) throw new Error('Informe o valor da hora, como 95,50.')
+      record.rateCents = rate ? hourlyRateCents(rate) : 0
+      if (!Number.isFinite(record.rateCents)) throw new Error('Informe o valor por 30 minutos, como 45,50.')
       await ctx.write('student.save', record)
       filter = record.active ? 'active' : 'inactive'
       search = ''
@@ -296,9 +369,10 @@ function openContacts(ctx) {
   })
 }
 
-function openContact(ctx, contact = {}) {
+function openContact(ctx, contact = {}, onReturn = () => openContacts(ctx)) {
   const dialog = ctx.dialog(contact.id ? 'Editar contato' : 'Novo contato', `
     <form class="stack">
+      ${contact.id ? '<p class="muted">A edição atualiza o contato em todas as fichas em que ele está vinculado.</p>' : ''}
       <div class="field-grid">
         <label class="field wide">Nome<input name="name" value="${e(contact.name || '')}" maxlength="120" required autocomplete="off"></label>
         <label class="field wide">Telefone<input type="tel" name="phone" value="${e(contact.phone || '')}" maxlength="30" autocomplete="off"></label>
@@ -312,7 +386,7 @@ function openContact(ctx, contact = {}) {
   const form = dialog.querySelector('form')
   form.querySelector('[data-close]').onclick = () => {
     dialog.close()
-    openContacts(ctx)
+    onReturn(false)
   }
   form.onsubmit = async event => {
     event.preventDefault()
@@ -325,7 +399,7 @@ function openContact(ctx, contact = {}) {
       dialog.close()
       ctx.redraw()
       ctx.toast('Contato salvo.')
-      openContacts(ctx)
+      onReturn(true)
     } catch (error) {
       errors(form, error)
     } finally {

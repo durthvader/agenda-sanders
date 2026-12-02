@@ -179,7 +179,7 @@ export function renderSettings(root, ctx) {
       )}
       ${dataSection(
         "tariffs",
-        "Ajustes no valor da hora",
+        "Ajustes no preço da aula",
         "Quando mais de um ajuste se aplica, vale o maior percentual. A faixa de horário considera o início da aula.",
         tariffs.map(tariffRow).join(""),
         "Nenhum ajuste cadastrado.",

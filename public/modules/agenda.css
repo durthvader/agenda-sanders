@@ -409,15 +409,13 @@
   margin-top: 0.55rem;
 }
 
-.agenda-check-grid label,
-.student-contact-list label {
+.agenda-check-grid label {
   display: flex;
   align-items: center;
   gap: 0.45rem;
 }
 
-.agenda-check-grid input,
-.student-contact-list input {
+.agenda-check-grid input {
   min-height: 0;
   width: 1.05rem;
   height: 1.05rem;
@@ -498,40 +496,103 @@
   margin: 0 0 0.55rem;
 }
 
-.student-contact-picker {
+.student-payer-group {
   min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: 0.62rem;
-  padding: 0.5rem 0.7rem;
+  border: 0;
+  padding: 0;
   margin: 0;
 }
 
-.student-contact-picker legend {
-  padding-inline: 0.25rem;
+.student-payer-group legend {
+  padding: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
 }
 
-.student-contact-picker .muted {
-  margin: 0;
+.student-payer-hint {
+  margin: 0.2rem 0 0.35rem;
+  font-size: 0.85rem;
+}
+
+.student-payer-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.25rem;
   font-size: 0.875rem;
-}
-
-.student-contact-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
-  gap: 0.36rem 0.55rem;
-  max-height: 11rem;
-  overflow: auto;
-}
-
-.student-contact-list label {
   cursor: pointer;
-  overflow-wrap: anywhere;
-  font-weight: 550;
 }
 
-.student-contact-list small {
+.student-payer-option input {
+  flex: 0 0 auto;
+  width: 1.05rem;
+  height: 1.05rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.student-payer-option:has(input:checked) {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.student-linked-contacts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: 0.55rem;
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+}
+
+.student-linked-contact {
+  display: grid;
+  gap: 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  padding: 0.55rem 0.7rem;
+}
+
+.student-linked-contact:has(input:checked) {
+  border-color: var(--accent);
+}
+
+.student-linked-contact-heading {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.7rem;
+}
+
+.student-linked-contact-name {
+  flex: 1 1 6rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.student-linked-contact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.student-linked-contact-heading small {
   display: block;
   color: var(--muted);
+}
+
+.student-contact-link {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.6rem;
+  margin-top: 0.65rem;
+}
+
+.student-contact-link > .field {
+  flex: 1 1 11rem;
+  min-width: 0;
 }
 
 .student-new-contact {

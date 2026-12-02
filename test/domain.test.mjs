@@ -6,12 +6,104 @@ function setup(now = '2026-12-01T20:00:00Z') {
   const state = initialState()
   const run = (action, data) => applyAction(state, action, data, new Date(now))
   const student = run('student.save', {
-    name: 'Aluno de Teste', subject: 'Matemática', duration: 60, rateCents: 10_000,
+    name: 'Aluno de Teste', duration: 60, rateCents: 10_000,
   })
-  const create = (date, time, options = {}) => run('lesson.create', { studentId: student.id, date, time, ...options }).lessons
+  const create = (date, time, options = {}) => run('lesson.create', {
+    studentId: student.id, date, time, subject: 'Matemática', ...options,
+  }).lessons
   const settings = (changes) => run('settings.save', { ...state.settings, ...changes })
   return { state, run, student, create, settings }
 }
+
+test('o aluno pode ter aulas com matérias diferentes ou com a matéria em branco', () => {
+  const { run, create, student } = setup()
+  assert.equal(Object.hasOwn(student, 'subject'), false)
+  student.subject = 'Matéria gravada na ficha antiga'
+  const [withoutSubject] = create('2026-12-10', '11:00', { subject: undefined })
+  assert.equal(withoutSubject.subject, '')
+  const [one] = create('2026-12-10', '14:00', { subject: 'Matemática' })
+  const [two] = create('2026-12-10', '16:00', { subject: 'Português' })
+  run('lesson.edit', { id: one.id, time: '13:00' })
+  assert.equal(one.subject, 'Matemática')
+  assert.equal(two.subject, 'Português')
+})
+
+test('o resultado da aula registra a matéria quando informada e preserva o conteúdo anterior quando omitida', () => {
+  const { run, state, create } = setup()
+  const [blank] = create('2026-11-30', '08:00', { subject: '' })
+  const [quick] = create('2026-11-30', '09:00')
+  const [clear] = create('2026-11-30', '10:00')
+  const [cancel] = create('2026-11-30', '11:00')
+  const [rescheduled] = create('2026-12-10', '10:00', { subject: '' })
+
+  run('lesson.resolve', { id: blank.id, status: 'completed', subject: ' Geometria ' })
+  run('lesson.resolve', { id: quick.id, status: 'completed' })
+  run('lesson.resolve', { id: clear.id, status: 'completed', subject: '' })
+  run('lesson.resolve', { id: cancel.id, status: 'cancelled', subject: 'Física' })
+  run('lesson.resolve', { id: rescheduled.id, status: 'rescheduled', replacement: { date: '2026-12-11', time: '11:00' } })
+  const replacement = state.lessons.find(lesson => lesson.id === rescheduled.replacementId)
+
+  assert.equal(blank.subject, 'Geometria')
+  assert.equal(quick.subject, 'Matemática')
+  assert.equal(clear.subject, '')
+  assert.equal(cancel.subject, 'Matemática')
+  assert.equal(rescheduled.subject, '')
+  assert.equal(replacement.subject, '')
+})
+
+test('a duração inicial é de 90 minutos e a agenda aproveita a duração cadastrada', () => {
+  const { run } = setup()
+  const student = run('student.save', { name: 'Novo aluno' })
+  assert.equal(student.duration, 90)
+  const lesson = { studentId: student.id, date: '2026-12-10', time: '14:00', subject: 'Matemática' }
+  assert.equal(run('lesson.create', lesson).lessons[0].duration, 90)
+  run('student.save', { id: student.id, name: student.name, duration: 120 })
+  run('student.save', { id: student.id, name: 'Ficha atualizada' })
+  assert.equal(run('lesson.create', { ...lesson, time: '16:00' }).lessons[0].duration, 120)
+})
+
+test('a duração usa intervalos de 30 minutos e o preço acompanha a quantidade de intervalos', () => {
+  const { run, state, create, student } = setup()
+  const invalidDuration = { status: 400, message: 'Escolha uma duração em múltiplos de 30 minutos.' }
+  assert.throws(() => run('student.save', { name: 'Nova ficha', duration: 75 }), invalidDuration)
+  assert.throws(() => create('2026-11-30', '14:00', { duration: 45 }), invalidDuration)
+  const [lesson] = create('2026-11-30', '14:00', { duration: 90 })
+  assert.equal(lesson.estimateCents, 15_000)
+  assert.throws(() => run('lesson.edit', { id: lesson.id, duration: 75 }), invalidDuration)
+  assert.throws(() => run('lesson.resolve', { id: lesson.id, status: 'completed', actualDuration: 45 }), invalidDuration)
+  assert.equal(state.students.length, 1)
+  assert.equal(student.duration, 60)
+  assert.equal(lesson.status, 'scheduled')
+  const resolved = run('lesson.resolve', { id: lesson.id, status: 'completed', actualDuration: 30 })
+  assert.equal(resolved.chargeCents, 5_000)
+})
+
+test('as durações antigas são mantidas ao editar, confirmar ou remarcar uma aula', () => {
+  const { run, state, create, student } = setup()
+  const [earlier] = create('2026-11-30', '14:00')
+  const [later] = create('2026-12-03', '08:00')
+  Object.assign(earlier, { duration: 45, estimateCents: 7500, endsAt: '2026-11-30T17:45:00.000Z' })
+  Object.assign(later, { duration: 75, estimateCents: 12_500, endsAt: '2026-12-03T12:15:00.000Z' })
+  student.duration = 75
+
+  const editedStudent = run('student.save', { ...student, name: 'Ficha atualizada' })
+  assert.equal(editedStudent.duration, 75)
+  assert.equal(editedStudent.rateCents, 10_000)
+  const [newLesson] = create('2026-12-10', '14:00')
+  assert.equal(newLesson.duration, 90)
+
+  run('lesson.edit', { id: earlier.id, subject: 'Geometria', duration: 45 })
+  assert.equal(earlier.duration, 45)
+  const completed = run('lesson.resolve', { id: earlier.id, status: 'completed', actualDuration: 45 })
+  assert.equal(completed.actualDuration, 45)
+  assert.equal(completed.chargeCents, 7500)
+
+  run('lesson.resolve', { id: later.id, status: 'rescheduled', replacement: { date: '2026-12-04', time: '08:00' } })
+  const replacement = state.lessons.find(lesson => lesson.id === later.replacementId)
+  assert.equal(replacement.duration, 75)
+  assert.equal(replacement.rateCents, later.rateCents)
+  assert.equal(replacement.estimateCents, 12_500)
+})
 
 test('um contato pode representar o aluno e responder pelo pagamento', () => {
   const { state, run, create, student } = setup()
@@ -27,6 +119,43 @@ test('um contato pode representar o aluno e responder pelo pagamento', () => {
   assert.throws(() => create('2026-12-11', '14:00'), { status: 409 })
   assert.equal(state.lessons[0].id, lesson.id)
   assert.equal(state.lessons[0].payerContactId, contact.id)
+})
+
+test('cada aluno tem seus próprios vínculos e a aula conserva quem responde pelo pagamento', () => {
+  const { run, create, student } = setup()
+  const shared = run('contact.save', { name: 'Contato compartilhado' })
+  const other = run('contact.save', { name: 'Outro contato' })
+  run('student.save', {
+    ...student, contactIds: [], financialContactId: shared.id,
+    contactTypes: { [shared.id]: 'pai', [other.id]: 'outro' },
+  })
+  assert.deepEqual(student.contactIds, [shared.id])
+  assert.deepEqual(student.contactTypes, { [shared.id]: 'pai' })
+
+  const second = run('student.save', {
+    name: 'Outro aluno', contactIds: [shared.id], contactTypes: { [shared.id]: 'tios' },
+  })
+  assert.deepEqual(second.contactTypes, { [shared.id]: 'tios' })
+  assert.equal(second.financialContactId, null)
+  assert.throws(() => run('student.save', { ...second, contactTypes: { [shared.id]: 'vizinho' } }), { status: 400 })
+
+  const { contactTypes: previousTypes, ...details } = student
+  run('student.save', { ...details, name: 'Ficha atualizada' })
+  assert.deepEqual(student.contactTypes, previousTypes)
+  const [lesson] = create('2026-12-10', '14:00')
+  run('student.save', {
+    ...details, contactIds: [], financialContactId: other.id,
+    contactTypes: { [shared.id]: 'pai', [other.id]: 'mae' },
+  })
+  assert.deepEqual(student.contactIds, [other.id])
+  assert.deepEqual(student.contactTypes, { [other.id]: 'mae' })
+  run('lesson.edit', { id: lesson.id, subject: 'Física' })
+  assert.equal(lesson.payerContactId, shared.id)
+
+  run('student.save', { ...student, contactTypes: { [other.id]: '' } })
+  assert.deepEqual(student.contactTypes, {})
+  assert.equal(student.financialContactId, other.id)
+  assert.deepEqual(second.contactTypes, { [shared.id]: 'tios' })
 })
 
 test('o maior ajuste aplicável define a estimativa e permanece no cálculo da duração real', () => {
@@ -49,11 +178,11 @@ test('o maior ajuste aplicável define a estimativa e permanece no cálculo da d
   settings({ tariffs: [] })
   run('student.save', { ...student, rateCents: 12_000 })
   run('lesson.edit', { id: lesson.id, subject: 'Geometria' })
-  const completed = run('lesson.resolve', { id: lesson.id, status: 'completed', actualDuration: 45 })
+  const completed = run('lesson.resolve', { id: lesson.id, status: 'completed', actualDuration: 90 })
   assert.equal(completed.adjustmentPercent, 50)
   assert.equal(completed.rateCents, 10_000)
   assert.equal(completed.estimateCents, 15_000)
-  assert.equal(completed.chargeCents, 11_250)
+  assert.equal(completed.chargeCents, 22_500)
   assert.throws(() => run('lesson.resolve', { id: lesson.id, status: 'completed' }), { status: 409 })
 })
 
@@ -82,6 +211,65 @@ test('cancelamento com cobrança e remarcação sem taxa preservam o histórico'
   assert.equal(replacement.status, 'scheduled')
   assert.equal(replacement.estimateCents, original.estimateCents)
   assert.throws(() => run('payment.add', { lessonId: original.id, date: '2026-12-01', amountCents: 1 }), { status: 409 })
+})
+
+test('corrigir o resultado mantém os recebimentos e a data da primeira confirmação', () => {
+  const { run, state, create } = setup()
+  const [lesson] = create('2026-11-30', '08:00')
+  run('lesson.resolve', { id: lesson.id, status: 'completed' })
+  const { resolvedAt, resolutionDate } = lesson
+  const payment = run('payment.add', { lessonId: lesson.id, date: '2026-12-01', amountCents: 3000 })
+  assert.throws(() => run('lesson.revise', { id: lesson.id, status: 'completed', chargeCents: 2999 }), { status: 409 })
+  assert.throws(() => run('lesson.revise', { id: lesson.id, status: 'scheduled' }), { status: 409 })
+  const corrected = applyAction(state, 'lesson.revise', {
+    id: lesson.id, status: 'cancelled', chargeCents: 3000, reason: 'Cancelamento registrado por engano', cancelledBy: 'student',
+  }, new Date('2026-12-02T20:00:00Z'))
+  assert.equal(corrected.status, 'cancelled')
+  assert.equal(corrected.chargeCents, 3000)
+  assert.equal(corrected.resolvedAt, resolvedAt)
+  assert.equal(corrected.resolutionDate, resolutionDate)
+  assert.deepEqual(state.payments, [payment])
+})
+
+test('corrigir uma duração realizada antiga e voltar para pendências mantém os dados da aula', () => {
+  const { run, create } = setup()
+  const [lesson] = create('2026-11-30', '09:00')
+  assert.throws(() => run('lesson.revise', { id: lesson.id, status: 'scheduled' }), { status: 409 })
+  run('lesson.resolve', { id: lesson.id, status: 'completed' })
+  Object.assign(lesson, { actualDuration: 45, chargeCents: 7500 })
+  const corrected = run('lesson.revise', { id: lesson.id, status: 'completed', actualDuration: 45, subject: 'Física' })
+  assert.equal(corrected.actualDuration, 45)
+  assert.equal(corrected.chargeCents, 7500)
+  assert.throws(() => run('lesson.revise', { id: lesson.id, status: 'completed', actualDuration: 75 }), { status: 400 })
+
+  const conflict = run('block.save', { date: lesson.date, start: lesson.time, end: '10:00' })
+  assert.throws(() => run('lesson.revise', { id: lesson.id, status: 'scheduled' }), { status: 409 })
+  run('block.delete', { id: conflict.id })
+  const pending = run('lesson.revise', { id: lesson.id, status: 'scheduled' })
+  assert.equal(pending.status, 'scheduled')
+  assert.equal(pending.time, '09:00')
+  assert.equal(pending.duration, 60)
+  assert.equal(pending.subject, 'Física')
+  for (const field of ['actualDuration', 'chargeCents', 'reason', 'cancelledBy', 'resolutionDate', 'resolvedAt']) {
+    assert.equal(Object.hasOwn(pending, field), false)
+  }
+  assert.equal(run('lesson.resolve', { id: lesson.id, status: 'completed' }).chargeCents, 10_000)
+})
+
+test('corrigir uma aula remarcada mantém o vínculo com a aula substituta', () => {
+  const { run, create, state } = setup()
+  const [lesson] = create('2026-12-03', '08:00')
+  const replacement = { date: '2026-12-04', time: '09:00' }
+  run('lesson.resolve', { id: lesson.id, status: 'rescheduled', replacement })
+  const replacementId = lesson.replacementId
+  assert.throws(() => run('lesson.revise', { id: lesson.id, status: 'scheduled' }), { status: 409 })
+  assert.throws(() => run('lesson.revise', { id: lesson.id, status: 'cancelled' }), { status: 409 })
+  assert.throws(() => run('lesson.revise', { id: lesson.id, status: 'rescheduled', replacement }), { status: 409 })
+  run('lesson.revise', { id: lesson.id, status: 'rescheduled', reason: 'Horário corrigido', chargeCents: 2000 })
+  assert.equal(lesson.reason, 'Horário corrigido')
+  assert.equal(lesson.chargeCents, 2000)
+  assert.equal(lesson.replacementId, replacementId)
+  assert.deepEqual(state.lessons.map(record => record.id), [lesson.id, replacementId])
 })
 
 test('a série semanal aceita exceções e só salva as ocorrências quando todos os horários estão livres', () => {

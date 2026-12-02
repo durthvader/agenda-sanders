@@ -1,4 +1,5 @@
-import { e, brl, dateLabel, addDays, errors, valueCents } from './ui.js'
+import { e, brl, dateLabel, addDays, connectSubjectField, defaultLessonDuration, durationInputRules,
+  errors, halfHourPrice, hourlyRateCents, isLessonDuration, subjectField } from './ui.js'
 import { openLessonResolution } from './operations.js'
 
 let selectedDate
@@ -117,7 +118,7 @@ function lessonRow(lesson, ctx, date) {
       <div class="agenda-event-time"><strong>${e(startLabel)}</strong><span>${endLabel}</span></div>
       <div class="agenda-event-main">
         <button type="button" class="agenda-text-btn" data-lesson="${e(lesson.id)}">${e(student?.name || 'Aluno')}</button>
-        <span>${e(lesson.subject)} · ${e(location)}</span>
+        <span>${e(lesson.subject || 'Matéria a definir')} · ${e(location)}</span>
         ${continued ? '<span class="agenda-series">Continua da véspera</span>' : lesson.seriesId ? '<span class="agenda-series">Aula semanal</span>' : ''}
       </div>
       <div class="agenda-event-actions">
@@ -282,10 +283,15 @@ function showLesson(ctx, lesson) {
   const location = lesson.location === 'online' ? 'Aula online' : lesson.address || 'Aula presencial'
   const edit = isUpcoming(lesson, ctx)
   const pending = lesson.status === 'scheduled' && !edit
+  const action = edit
+    ? '<button type="button" class="btn primary" data-edit>Editar aula</button><button type="button" class="btn subtle" data-change>Cancelar ou remarcar</button>'
+    : pending
+      ? '<button type="button" class="btn primary" data-confirm>Ir para Pendências</button>'
+      : '<button type="button" class="btn primary" data-change>Editar resultado</button>'
   const dialog = ctx.dialog(student?.name || 'Aula', `
     <div class="agenda-lesson-detail">
       ${statusBadge(lesson, ctx)}
-      <div><strong>${e(lesson.subject)}</strong><p>${e(dateLabel(lesson.date, longDate))} às ${e(lesson.time)} · ${e(lesson.duration)} min</p></div>
+      <div><strong>${e(lesson.subject || 'Matéria a definir')}</strong><p>${e(dateLabel(lesson.date, longDate))} às ${e(lesson.time)} · ${e(lesson.duration)} min</p></div>
       <div><span>Local</span><p>${e(location)}</p></div>
       <div><span>${lesson.chargeCents == null ? 'Valor previsto' : 'Valor da aula'}</span><p>${e(brl(lesson.chargeCents ?? lesson.estimateCents))}</p></div>
       ${lesson.actualDuration != null && lesson.actualDuration !== lesson.duration ? `<div><span>Duração real</span><p>${e(lesson.actualDuration)} min</p></div>` : ''}
@@ -293,16 +299,14 @@ function showLesson(ctx, lesson) {
       ${lesson.reason ? `<div><span>Motivo</span><p>${e(lesson.reason)}</p></div>` : ''}
       ${lesson.address && lesson.location !== 'online' ? `<a href="${e(mapsLink(lesson.address))}" target="_blank" rel="noopener noreferrer">Abrir mapa</a>` : ''}
     </div>
-    ${edit || pending ? `<div class="actions agenda-detail-actions">
-      ${edit ? '<button type="button" class="btn primary" data-edit>Editar aula</button><button type="button" class="btn subtle" data-change>Cancelar ou remarcar</button>' : '<button type="button" class="btn primary" data-confirm>Ir para Pendências</button>'}
-    </div>` : ''}`)
+    <div class="actions agenda-detail-actions">${action}</div>`)
   dialog.querySelector('[data-edit]')?.addEventListener('click', () => {
     dialog.close()
     openLesson(ctx, lesson)
   })
   dialog.querySelector('[data-change]')?.addEventListener('click', () => {
     dialog.close()
-    openLessonResolution(lesson, ctx, { future: true })
+    openLessonResolution(lesson, ctx, { future: Date.parse(lesson.endsAt) > Date.now() })
   })
   dialog.querySelector('[data-confirm]')?.addEventListener('click', () => {
     dialog.close()
@@ -324,11 +328,6 @@ function tariffFor(settings, date, time) {
   return applicable.sort((a, b) => b.percent - a.percent)[0]
 }
 
-function decimal(cents) {
-  if (cents == null) return ''
-  return (cents / 100).toFixed(2).replace('.', ',')
-}
-
 function proposeTime(ctx, date) {
   return clock(freeIntervals(date, ctx)[0]?.[0] ?? 9 * 60)
 }
@@ -340,6 +339,8 @@ function openLesson(ctx, original) {
   const selected = options.find(student => student.id === original.studentId)
   const date = original.date || ctx.today
   const time = original.time || proposeTime(ctx, date)
+  const studentDuration = isLessonDuration(selected?.duration) ? selected.duration : defaultLessonDuration
+  const duration = original.duration ?? studentDuration
   const location = original.location || selected?.location || 'presencial'
   const dialog = ctx.dialog(original.id ? 'Editar aula' : 'Nova aula', `
     <form class="agenda-form stack">
@@ -348,12 +349,12 @@ function openLesson(ctx, original) {
           <option value="">Selecione um aluno</option>
           ${options.map(student => `<option value="${e(student.id)}" ${student.id === selected?.id ? 'selected' : ''}>${e(student.name)}</option>`).join('')}
         </select></label>
+        ${subjectField(state.lessons, original.subject)}
         <label class="field">Data<input type="date" name="date" value="${e(date)}" required></label>
         <label class="field">Início<input type="time" name="time" value="${e(time)}" required></label>
-        <label class="field">Duração em minutos<input type="number" name="duration" min="1" max="1440" value="${e(original.duration || selected?.duration || 60)}" required></label>
-        <label class="field">Valor por hora em R$<input name="rate" inputmode="decimal" value="${e(decimal(original.rateCents ?? selected?.rateCents))}" required></label>
-        <label class="field">Matéria<input name="subject" value="${e(original.subject || selected?.subject || '')}" maxlength="120" required></label>
-        <label class="field">Local<select name="location">
+        <label class="field">Duração em minutos<input type="number" name="duration" ${durationInputRules(original.duration)} value="${e(duration)}" required></label>
+        <label class="field">Valor por 30 min em R$<input name="rate" inputmode="decimal" value="${e(halfHourPrice(original.rateCents ?? selected?.rateCents))}" required></label>
+        <label class="field wide">Local<select name="location">
           <option value="presencial" ${location === 'online' ? '' : 'selected'}>Presencial</option>
           <option value="online" ${location === 'online' ? 'selected' : ''}>Online</option>
         </select></label>
@@ -371,6 +372,7 @@ function openLesson(ctx, original) {
       </div>
     </form>`)
   const form = dialog.querySelector('form')
+  const selectedSubject = connectSubjectField(form)
   const field = name => form.elements.namedItem(name)
   const recurrence = field('recurrence')
   const weekly = form.querySelector('[data-weekly]')
@@ -393,10 +395,11 @@ function openLesson(ctx, original) {
     const tariff = sameSchedule
       ? { name: original.tariffName, percent: original.adjustmentPercent }
       : tariffFor(state.settings, dates[0], time)
-    const rate = valueCents(field('rate').value)
+    const rate = hourlyRateCents(field('rate').value)
     const estimate = Math.round(rate * duration * (100 + (tariff?.percent ?? 0)) / 6000)
+    const validDuration = isLessonDuration(duration) || duration === original.duration
     form.querySelector('[data-estimate-label]').textContent = repeating ? 'Valor previsto da primeira aula' : 'Valor previsto por aula'
-    form.querySelector('[data-estimate]').textContent = dates.length && Number.isFinite(estimate) ? brl(estimate) : '—'
+    form.querySelector('[data-estimate]').textContent = dates.length && validDuration && Number.isFinite(estimate) ? brl(estimate) : '—'
     form.querySelector('[data-tariff]').textContent = tariff?.name ? `${tariff.name} (${tariff.percent > 0 ? '+' : ''}${tariff.percent}%)` : ''
     const start = time ? minutes(time) : 0
     const collisions = time && duration ? dates.filter(day =>
@@ -424,9 +427,8 @@ function openLesson(ctx, original) {
   field('studentId').onchange = () => {
     const student = options.find(item => item.id === field('studentId').value)
     if (!student) return
-    field('subject').value = student.subject || ''
-    field('rate').value = decimal(student.rateCents)
-    field('duration').value = student.duration || 60
+    field('rate').value = halfHourPrice(student.rateCents)
+    field('duration').value = isLessonDuration(student.duration) ? student.duration : defaultLessonDuration
     field('address').value = student.address || ''
     field('location').value = student.location === 'online' ? 'online' : 'presencial'
     field('location').dispatchEvent(new Event('change', { bubbles: true }))
@@ -448,12 +450,12 @@ function openLesson(ctx, original) {
     const submit = form.querySelector('[type="submit"]')
     submit.disabled = true
     try {
-      const rateCents = valueCents(formData.get('rate'))
-      if (!Number.isFinite(rateCents)) throw new Error('Informe o valor da hora, como 95,50.')
+      const rateCents = hourlyRateCents(formData.get('rate'))
+      if (!Number.isFinite(rateCents)) throw new Error('Informe o valor por 30 minutos, como 45,50.')
       const record = {
         studentId: formData.get('studentId'), date: formData.get('date'), time: formData.get('time'),
         duration: Number(formData.get('duration')), rateCents,
-        location: formData.get('location'), subject: formData.get('subject'),
+        location: formData.get('location'), subject: selectedSubject(),
         address: formData.get('location') === 'online' ? '' : formData.get('address')
       }
       if (original.id) record.id = original.id

@@ -50,6 +50,12 @@
   margin-top: 1rem;
 }
 
+.validated-actions {
+  display: grid;
+  gap: .45rem;
+  justify-items: end;
+}
+
 .operation-history summary,
 .payment-history summary,
 .pdf-preview summary {
