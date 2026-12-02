@@ -1492,9 +1492,14 @@ try {
   await page.reload();
   await nav('Agenda').click();
   await main.locator('[data-fixed-schedule]').click();
-  assert.equal(await main.locator('.fixed-week').count(), 0);
-  assert.equal(await main.locator('[data-fixed-fullscreen]').count(), 0);
+  assert.equal(await main.locator('.fixed-week').count(), 1);
+  assert.equal(await main.locator('.fixed-day-heading').count(), 7);
+  assert.equal(await main.locator('.fixed-slot').count(), 0);
+  assert.equal(await main.locator('.fixed-scroll').evaluate(element => element.scrollWidth <= element.clientWidth), true);
   assert.doesNotMatch(await main.innerText(), /Nenhuma aula fixa|Horários livres|Como ler a escala/);
+  await main.getByRole('button', { name: 'Tela cheia', exact: true }).click();
+  assert.equal(await main.locator('.fixed-day-heading').count(), 7);
+  await main.getByRole('button', { name: 'Sair da tela cheia', exact: true }).click();
   await main.locator('[data-add-fixed]').click();
   const fixedYear = Number(today.slice(0, 4));
   const nextSemesterStart = Number(today.slice(5, 7)) <= 6 ? `${fixedYear}-07-01` : `${fixedYear + 1}-01-01`;

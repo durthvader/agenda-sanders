@@ -220,17 +220,15 @@ export function renderFixedSchedule(root, ctx) {
   const pastSemester = selectedSemester < currentSemester
   const visible = entries.filter(entry => !entry.ended || pastSemester || showEnded)
   root.innerHTML = `
-    <div class="page-actions page-create-actions fixed-actions"><button class="btn subtle" type="button" data-back-agenda>Voltar à agenda</button>${visible.length || expanded ? `<button class="btn subtle" type="button" data-fixed-fullscreen aria-pressed="${expanded}">${expanded ? 'Sair da tela cheia' : 'Tela cheia'}</button>` : ''}<button class="btn primary" type="button" data-add-fixed>Nova aula fixa</button></div>
+    <div class="page-actions page-create-actions fixed-actions"><button class="btn subtle" type="button" data-back-agenda>Voltar à agenda</button><button class="btn subtle" type="button" data-fixed-fullscreen aria-pressed="${expanded}">${expanded ? 'Sair da tela cheia' : 'Tela cheia'}</button><button class="btn primary" type="button" data-add-fixed>Nova aula fixa</button></div>
     <section class="card fixed-intro">
       <label class="field">Semestre<select data-semester>${options.map(key => `<option value="${e(key)}" ${key === selectedSemester ? 'selected' : ''}>${e(semesterName(key))}</option>`).join('')}</select></label>
     </section>
     ${!pastSemester && entries.some(entry => entry.ended) ? `<label class="checkbox-label fixed-show-ended"><input type="checkbox" data-show-ended ${showEnded ? 'checked' : ''}> Mostrar horários encerrados</label>` : ''}
-    ${visible.length ? weeklyCalendar(ctx, visible) : ''}`
+    ${weeklyCalendar(ctx, visible)}`
   const grid = root.querySelector('.fixed-week')
-  if (grid) {
-    grid.style.setProperty('--fixed-height', grid.dataset.calendarHeight + 'px')
-    grid.style.setProperty('--fixed-hour', grid.dataset.hourHeight + 'px')
-  }
+  grid.style.setProperty('--fixed-height', grid.dataset.calendarHeight + 'px')
+  grid.style.setProperty('--fixed-hour', grid.dataset.hourHeight + 'px')
   root.querySelectorAll('[data-grid-column]').forEach(element => { element.style.gridColumn = element.dataset.gridColumn })
   root.querySelectorAll('[data-top-px]').forEach(element => { element.style.top = element.dataset.topPx + 'px' })
   root.querySelectorAll('[data-height-px]').forEach(element => { element.style.height = element.dataset.heightPx + 'px' })
@@ -238,7 +236,7 @@ export function renderFixedSchedule(root, ctx) {
   root.querySelectorAll('[data-width-percent]').forEach(element => { element.style.width = element.dataset.widthPercent + '%' })
   requestAnimationFrame(fitCalendar)
   root.querySelector('[data-back-agenda]').onclick = () => ctx.navigate('agenda')
-  root.querySelector('[data-fixed-fullscreen]')?.addEventListener('click', toggleFixedFullscreen)
+  root.querySelector('[data-fixed-fullscreen]').addEventListener('click', toggleFixedFullscreen)
   root.querySelector('[data-add-fixed]').onclick = () => ctx.navigate('agenda', { newFixed: '1' })
   root.querySelector('[data-semester]').onchange = event => { selectedSemester = event.target.value; ctx.redraw() }
   root.querySelector('[data-show-ended]')?.addEventListener('change', event => { showEnded = event.target.checked; ctx.redraw() })
