@@ -27,7 +27,7 @@ Abra [a agenda local](http://127.0.0.1:8787/) e entre com a chave gerada na prim
 
 Em **Ajustes**, o fuso começa em `America/Fortaleza`. Ao alterá-lo, os horários locais das aulas agendadas e dos bloqueios permanecem iguais e o sistema recalcula quando eles ocorrem. As aulas com resultado registrado preservam as datas e os horários gravados.
 
-O app multiplica o valor por 30 minutos pela quantidade de blocos. Com R$ 30 por bloco, uma aula de 90 minutos custa R$ 90 antes dos ajustes. Cadastre as datas dos feriados que você quer usar. Se houver mais de um ajuste de preço aplicável, vale o maior percentual. As faixas de horário usam o início da aula. O preço, o ajuste aplicado e o contato financeiro ficam registrados por aula.
+O app calcula o valor proporcional à duração. Uma aula de 90 minutos a R$ 60 por hora custa R$ 90 antes dos ajustes. Cadastre as datas dos feriados que você quer usar. Se houver mais de um ajuste de preço aplicável, vale o maior percentual. As faixas de horário usam o início da aula. O preço, o ajuste aplicado e o contato financeiro ficam registrados por aula.
 
 ## Testes e manutenção
 

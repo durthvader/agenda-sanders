@@ -191,7 +191,7 @@ function saveStudent(state, data, now) {
     contactTypes,
     financialContactId,
     duration: lessonDuration(data.duration ?? current?.duration ?? DEFAULT_LESSON_DURATION, 'a duração padrão', current?.duration),
-    rateCents: boundedInteger(data.rateCents ?? 0, 'o valor por 30 minutos', 0, 10_000_000),
+    rateCents: boundedInteger(data.rateCents ?? 0, 'o valor por hora', 0, 10_000_000),
     location: optionalText(data.location ?? 'presencial', 'o local da aula'),
   }
   if (current) Object.assign(current, student)
@@ -265,7 +265,7 @@ function buildLesson(state, data, student, { current, previousDuration = current
     ? student.duration
     : DEFAULT_LESSON_DURATION
   const duration = lessonDuration(data.duration ?? defaultDuration, 'a duração da aula', previousDuration)
-  const rateCents = boundedInteger(data.rateCents ?? student.rateCents, 'o valor por 30 minutos', 0, 10_000_000)
+  const rateCents = boundedInteger(data.rateCents ?? student.rateCents, 'o valor por hora', 0, 10_000_000)
   const subject = optionalText(data.subject, 'a matéria da aula')
   const location = requiredText(data.location ?? student.location, 'o local da aula')
   const address = optionalText(data.address ?? (location === 'online' ? '' : student.address), 'o endereço da aula', 400)

@@ -1,4 +1,4 @@
-import { e, brl, dateLabel, defaultLessonDuration, durationInputRules, errors, halfHourPrice, hourlyRateCents } from './ui.js'
+import { e, brl, dateLabel, defaultLessonDuration, durationInputRules, errors, moneyInput, valueCents } from './ui.js'
 
 let filter = 'active'
 let search = ''
@@ -46,7 +46,7 @@ function financialContact(student, ctx) {
 
 function studentCard(student, ctx) {
   const payer = financialContact(student, ctx)
-  const details = [student.duration ? `${student.duration} min` : '', student.rateCents != null ? `R$ ${halfHourPrice(student.rateCents)} por 30 min` : ''].filter(Boolean)
+  const details = [student.duration ? `${student.duration} min` : '', student.rateCents != null ? `${brl(student.rateCents)} por hora` : ''].filter(Boolean)
   return `
     <li class="card student-card">
       <div class="student-card-top">
@@ -225,7 +225,7 @@ function openStudent(ctx, student = {}) {
             <option value="presencial" ${student.location === 'online' ? '' : 'selected'}>Presencial</option>
             <option value="online" ${student.location === 'online' ? 'selected' : ''}>Online</option>
           </select></label>
-          <label class="field wide">Valor padrão por 30 min em R$<input name="rate" inputmode="decimal" value="${e(halfHourPrice(student.rateCents))}"></label>
+          <label class="field wide">Valor padrão por hora em R$<input name="rate" inputmode="decimal" value="${e(moneyInput(student.rateCents))}"></label>
         </div>
       </section>
       <section class="student-form-section">
@@ -332,8 +332,8 @@ function openStudent(ctx, student = {}) {
     contactButton.disabled = true
     try {
       const rate = String(data.get('rate')).trim()
-      record.rateCents = rate ? hourlyRateCents(rate) : 0
-      if (!Number.isFinite(record.rateCents)) throw new Error('Informe o valor por 30 minutos, como 45,50.')
+      record.rateCents = rate ? valueCents(rate) : 0
+      if (!Number.isFinite(record.rateCents)) throw new Error('Informe o valor por hora, como 95,50.')
       await ctx.write('student.save', record)
       filter = record.active ? 'active' : 'inactive'
       search = ''

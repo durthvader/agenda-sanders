@@ -35,18 +35,8 @@ export function valueCents(value) {
   return /^\d+(?:\.\d{1,2})?$/.test(decimal) ? Math.round(Number(decimal) * 100) : NaN;
 }
 
-export function halfHourPrice(hourlyCents) {
-  if (hourlyCents == null) return '';
-  const decimals = hourlyCents % 2 ? 3 : 2;
-  return (hourlyCents / 200).toFixed(decimals).replace('.', ',');
-}
-
-export function hourlyRateCents(halfHourValue) {
-  const text = String(halfHourValue ?? '').trim();
-  const cents = valueCents(text);
-  if (Number.isInteger(cents)) return cents * 2;
-  // An old hourly price may convert to an exact half cent.
-  return /[.,]\d{2}5$/.test(text) ? valueCents(text.slice(0, -1)) * 2 + 1 : NaN;
+export function moneyInput(cents) {
+  return cents == null ? '' : (cents / 100).toFixed(2).replace('.', ',');
 }
 
 export function subjectField(lessons, selected = '') {

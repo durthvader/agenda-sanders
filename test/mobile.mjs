@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, devices } from 'playwright-core';
-import { addDays, halfHourPrice, hourlyRateCents, localDateTime } from '../public/modules/ui.js';
+import { addDays, localDateTime, moneyInput, valueCents } from '../public/modules/ui.js';
 
 const browserKey = 'fixture-agenda-sanders-chrome-2026-only';
 const persist = await mkdtemp(join(tmpdir(), 'agenda-mobile-'));
@@ -80,11 +80,11 @@ try {
   await main.getByRole('button', { name: 'Novo aluno', exact: true }).click();
   assert.equal(await dialog.locator('[name="subject"]').count(), 0);
   assert.equal(await dialog.locator('[name="duration"]').inputValue(), '90');
-  assert.equal(hourlyRateCents(halfHourPrice(9999)), 9999);
+  assert.equal(valueCents(moneyInput(9999)), 9999);
   await fill('name', 'Ana Exemplo');
   await fill('phone', '00000000000');
   await fill('address', 'Rua do Teste, 100');
-  await fill('rate', '60,00');
+  await dialog.getByLabel('Valor padrão por hora em R$', { exact: true }).fill('120,00');
   const addContact = async (name, type) => {
     await dialog.getByText('Cadastrar contato', { exact: true }).click();
     await fill('newContactName', name);
@@ -131,7 +131,7 @@ try {
   assert.equal(await dialog.locator('[name="studentId"]').inputValue(), studentId);
   assert.equal(await dialog.locator('[name="subject"]').inputValue(), '');
   assert.equal(await dialog.locator('[name="duration"]').inputValue(), '90');
-  assert.equal(await dialog.locator('[name="rate"]').inputValue(), '60,00');
+  assert.equal(await dialog.getByLabel('Valor por hora em R$', { exact: true }).inputValue(), '120,00');
   await fill('date', past);
   await fill('time', '09:00');
   await submit();
@@ -260,7 +260,7 @@ try {
   await page.getByRole('heading', { name: 'Entre na sua agenda' }).waitFor();
   assert.equal((await context.request.get('/api/state')).status(), 401);
   assert.deepEqual(failures, []);
-  console.log('Fluxo no celular aprovado. Matérias por aula, preço por 30 minutos e PDF para um responsável verificados.');
+  console.log('Fluxo no celular aprovado. Matérias por aula, preço por hora e PDF para um responsável verificados.');
 } catch (error) {
   console.error(log.split('\n').slice(-22).join('\n'));
   throw error;

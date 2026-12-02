@@ -1,5 +1,5 @@
 import { e, brl, dateLabel, addDays, connectSubjectField, defaultLessonDuration, durationInputRules,
-  errors, halfHourPrice, hourlyRateCents, isLessonDuration, subjectField } from './ui.js'
+  errors, isLessonDuration, moneyInput, subjectField, valueCents } from './ui.js'
 import { openLessonResolution } from './operations.js'
 
 let selectedDate
@@ -353,7 +353,7 @@ function openLesson(ctx, original) {
         <label class="field">Data<input type="date" name="date" value="${e(date)}" required></label>
         <label class="field">Início<input type="time" name="time" value="${e(time)}" required></label>
         <label class="field">Duração em minutos<input type="number" name="duration" ${durationInputRules(original.duration)} value="${e(duration)}" required></label>
-        <label class="field">Valor por 30 min em R$<input name="rate" inputmode="decimal" value="${e(halfHourPrice(original.rateCents ?? selected?.rateCents))}" required></label>
+        <label class="field">Valor por hora em R$<input name="rate" inputmode="decimal" value="${e(moneyInput(original.rateCents ?? selected?.rateCents))}" required></label>
         <label class="field wide">Local<select name="location">
           <option value="presencial" ${location === 'online' ? '' : 'selected'}>Presencial</option>
           <option value="online" ${location === 'online' ? 'selected' : ''}>Online</option>
@@ -395,7 +395,7 @@ function openLesson(ctx, original) {
     const tariff = sameSchedule
       ? { name: original.tariffName, percent: original.adjustmentPercent }
       : tariffFor(state.settings, dates[0], time)
-    const rate = hourlyRateCents(field('rate').value)
+    const rate = valueCents(field('rate').value)
     const estimate = Math.round(rate * duration * (100 + (tariff?.percent ?? 0)) / 6000)
     const validDuration = isLessonDuration(duration) || duration === original.duration
     form.querySelector('[data-estimate-label]').textContent = repeating ? 'Valor previsto da primeira aula' : 'Valor previsto por aula'
@@ -427,7 +427,7 @@ function openLesson(ctx, original) {
   field('studentId').onchange = () => {
     const student = options.find(item => item.id === field('studentId').value)
     if (!student) return
-    field('rate').value = halfHourPrice(student.rateCents)
+    field('rate').value = moneyInput(student.rateCents)
     field('duration').value = isLessonDuration(student.duration) ? student.duration : defaultLessonDuration
     field('address').value = student.address || ''
     field('location').value = student.location === 'online' ? 'online' : 'presencial'
@@ -450,8 +450,8 @@ function openLesson(ctx, original) {
     const submit = form.querySelector('[type="submit"]')
     submit.disabled = true
     try {
-      const rateCents = hourlyRateCents(formData.get('rate'))
-      if (!Number.isFinite(rateCents)) throw new Error('Informe o valor por 30 minutos, como 45,50.')
+      const rateCents = valueCents(formData.get('rate'))
+      if (!Number.isFinite(rateCents)) throw new Error('Informe o valor por hora, como 95,50.')
       const record = {
         studentId: formData.get('studentId'), date: formData.get('date'), time: formData.get('time'),
         duration: Number(formData.get('duration')), rateCents,
