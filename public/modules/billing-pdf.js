@@ -1,3 +1,6 @@
+import { buildPixPayload } from "./pix.js";
+import { createPixQr } from "./pix-qr.js";
+
 const moneyFormat = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const dateFormat = new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC" });
 const page = { left: 17, right: 193, bottom: 270 };
@@ -52,6 +55,45 @@ export function loadBillingPdf() {
   }
 
   return libraryPromise;
+}
+
+export async function prepareBillingPdf(dialog, { payer, issuedOn, items, pix, balanceCents }) {
+  const status = dialog.querySelector("[data-pdf-status]");
+  try {
+    const code = buildPixPayload(pix, balanceCents);
+    const [JsPDF, qr] = await Promise.all([
+      loadBillingPdf(), code ? createPixQr(code).catch(() => null) : null,
+    ]);
+    if (!dialog.open) return false;
+    const pdf = createBillingPdf(JsPDF, { payer, issuedOn, items, pix: pix && { ...pix, qr } });
+    const filename = "agenda-sanders-relatorio-de-aulas-" + issuedOn + ".pdf";
+    const file = new File([pdf.output("blob")], filename, { type: "application/pdf" });
+    const url = URL.createObjectURL(file);
+    dialog.addEventListener("close", () => URL.revokeObjectURL(url), { once: true });
+    dialog.querySelector("[data-download]").download = filename;
+    for (const link of dialog.querySelectorAll("[data-download], [data-view-pdf]")) {
+      link.href = url;
+      link.hidden = false;
+    }
+
+    const share = dialog.querySelector("[data-share]");
+    const sharing = { files: [file], title: "Relatório de aulas" };
+    if (typeof navigator.share === "function" && navigator.canShare?.({ files: [file] })) {
+      share.hidden = false;
+      share.addEventListener("click", async () => {
+        try {
+          await navigator.share(sharing);
+        } catch (error) {
+          if (error.name !== "AbortError") status.textContent = "Baixe o PDF para compartilhá-lo.";
+        }
+      });
+    }
+    status.textContent = "";
+    return true;
+  } catch (error) {
+    status.textContent = error.message;
+    return false;
+  }
 }
 
 function cleanLabel(value) {

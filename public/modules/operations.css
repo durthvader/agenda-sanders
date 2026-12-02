@@ -1,6 +1,10 @@
 .resolution-form [hidden],
 .dialog-body [data-share][hidden],
 .dialog-body [data-download][hidden],
+.dialog-body [data-view-pdf][hidden],
+.dialog-body [data-whatsapp-report][hidden],
+.dialog-body [data-pdf-status]:empty,
+.billing-charge-pdf:has(> [data-download][hidden]),
 .settings-form [hidden] {
   display: none !important;
 }

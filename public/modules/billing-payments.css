@@ -49,3 +49,7 @@
 .billing-lesson-unavailable {
   font-size: .8rem;
 }
+
+.billing-charge-pdf > .btn {
+  flex: 1 1 auto;
+}

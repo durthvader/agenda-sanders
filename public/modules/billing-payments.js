@@ -1,5 +1,5 @@
 import { brl, dateLabel, e, errors, moneyInput, valueCents } from "./ui.js";
-import { billingItemStatus } from "./billing-pdf.js";
+import { billingItemStatus, prepareBillingPdf } from "./billing-pdf.js";
 
 const fullDate = { day: "numeric", month: "short", year: "numeric" };
 
@@ -154,6 +154,12 @@ export function openChargeDetails(charge, ctx, onChanged) {
             <strong>${e(brl(item.balanceCents))}</strong>
           </li>`).join("")}</ul>
       </details>
+      <p class="muted" data-pdf-status role="status">Preparando PDF…</p>
+      <div class="actions billing-charge-pdf">
+        <a class="btn primary" data-view-pdf target="_blank" rel="noopener noreferrer" hidden>Ver PDF</a>
+        <a class="btn" data-download hidden>Baixar PDF</a>
+        <button class="btn" type="button" data-share hidden>Compartilhar PDF</button>
+      </div>
       ${hasPayments ? '<p class="notice">Desfaça os pagamentos desta cobrança antes de desfazer o envio.</p>' : ""}
       <div class="actions">
         ${hasPayments ? '<button class="btn" type="button" data-charge-payments>Ver pagamentos</button>'
@@ -169,6 +175,13 @@ export function openChargeDetails(charge, ctx, onChanged) {
     description: "A cobrança sai do Histórico. As aulas com saldo voltam para A cobrar.",
     message: "Envio da cobrança desfeito.",
   }));
+  prepareBillingPdf(dialog, {
+    payer: charge.payerName,
+    issuedOn: charge.sentDate,
+    items: charge.items.map((item) => ({ ...item, student: charge.studentName, studentId: charge.studentId })),
+    pix: charge.pix,
+    balanceCents: charge.amountCents,
+  });
 }
 
 

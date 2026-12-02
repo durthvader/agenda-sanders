@@ -1,9 +1,7 @@
 import { addDays, brl, connectSubjectField, dateLabel, durationInputRules, e, errors,
   isLessonDuration, lessonEnded, monthRange, searchText, subjectField, validDate, valueCents, weekdayDateTime } from "./ui.js";
-import { billingItemStatus, billingReportSummary, createBillingPdf, loadBillingPdf } from "./billing-pdf.js";
+import { billingItemStatus, billingReportSummary, prepareBillingPdf } from "./billing-pdf.js";
 import { bindBillingWrite, openChargeDetails, openChargePayment, openReceiptDetails, paymentBatches } from "./billing-payments.js";
-import { buildPixPayload } from "./pix.js";
-import { createPixQr } from "./pix-qr.js";
 import { phoneLinks } from "./phone.js";
 import { insightSeries } from "./insight-series.js";
 import { bindTrendPanel, trendPanel } from "./insight-trend.js";
@@ -572,7 +570,6 @@ async function openStatement(items, ctx, builder, onChanged) {
   }));
   const { balanceCents, periodStart, periodEnd } = billingReportSummary(reportItems);
   const pix = balanceCents > 0 ? ctx.state.settings.pix : null;
-  const filename = "agenda-sanders-relatorio-de-aulas-" + ctx.today + ".pdf";
   const dates = chargeDateOptions(periodStart, periodEnd);
   const period = dateLabel(periodStart, dates) + (periodStart === periodEnd ? "" : " a " + dateLabel(periodEnd, dates));
   const dialog = ctx.dialog("Cobrança de " + student, `
@@ -616,9 +613,6 @@ async function openStatement(items, ctx, builder, onChanged) {
     </div>
   `);
 
-  const status = dialog.querySelector("[data-pdf-status]");
-  const download = dialog.querySelector("[data-download]");
-  const share = dialog.querySelector("[data-share]");
   dialog.querySelector("[data-back-to-report]").addEventListener("click", () => dialog.close());
   bindBillingWrite(dialog.querySelector("form"), ctx, {
     action: "billingCharge.send",
@@ -628,43 +622,17 @@ async function openStatement(items, ctx, builder, onChanged) {
     onChanged,
   });
 
-  try {
-    const code = buildPixPayload(pix, balanceCents);
-    const [JsPDF, qr] = await Promise.all([
-      loadBillingPdf(), code ? createPixQr(code).catch(() => null) : null,
-    ]);
-    if (!dialog.open) return;
-    const pdf = createBillingPdf(JsPDF, { payer, issuedOn: ctx.today, items: reportItems, pix: pix && { ...pix, qr } });
-    const blob = pdf.output("blob");
-    const url = URL.createObjectURL(blob);
-    dialog.addEventListener("close", () => URL.revokeObjectURL(url), { once: true });
-    const file = new File([blob], filename, { type: "application/pdf" });
-    download.href = url;
-    download.download = filename;
-    download.hidden = false;
-    const chat = dialog.querySelector("[data-whatsapp-report]");
-    if (chat) {
-      chat.hidden = false;
-      chat.addEventListener("click", () => {
-        download.click();
-        dialog.querySelector("[data-send-guide]").textContent = "Anexe o PDF na conversa. Depois de enviar, registre o envio aqui.";
-      });
-    }
-    dialog.querySelector("[data-mark-sent]").disabled = false;
-    const sharing = { files: [file], title: "Relatório de aulas" };
-    const canShare = typeof navigator.share === "function" && navigator.canShare?.({ files: [file] });
-    share.hidden = !canShare;
-    status.textContent = "";
-    share.addEventListener("click", async () => {
-      try {
-        await navigator.share(sharing);
-      } catch (error) {
-        if (error.name !== "AbortError") status.textContent = "Baixe o PDF para compartilhá-lo.";
-      }
+  if (!await prepareBillingPdf(dialog, { payer, issuedOn: ctx.today, items: reportItems, pix, balanceCents })) return;
+  if (!dialog.open) return;
+  const chat = dialog.querySelector("[data-whatsapp-report]");
+  if (chat) {
+    chat.hidden = false;
+    chat.addEventListener("click", () => {
+      dialog.querySelector("[data-download]").click();
+      dialog.querySelector("[data-send-guide]").textContent = "Anexe o PDF na conversa. Depois de enviar, registre o envio aqui.";
     });
-  } catch (error) {
-    status.textContent = error.message;
   }
+  dialog.querySelector("[data-mark-sent]").disabled = false;
 }
 
 function chooseOptions(entries, selected, empty) {

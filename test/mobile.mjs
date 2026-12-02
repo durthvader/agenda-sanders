@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { mkdtemp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
@@ -1150,6 +1150,15 @@ try {
   };
   const openCharge = (id) => monthCard.locator('[data-charge-details="' + id + '"]').click();
   const payCharge = (id) => monthCard.locator('[data-charge-pay="' + id + '"]').click();
+  const downloadChargePdf = async () => {
+    const link = reportPreview.getByRole('link', { name: 'Baixar PDF', exact: true });
+    const [download] = await Promise.all([page.waitForEvent('download'), link.click()]);
+    const pdf = (await readFile(await download.path())).toString('latin1');
+    assert.match(pdf, /^%PDF-/);
+    // jsPDF assigns fresh metadata to each generated file.
+    const content = pdf.replace(/^\/(?:CreationDate|ID) .+$/gm, '');
+    return { filename: download.suggestedFilename(), hash: createHash('sha256').update(content, 'latin1').digest('hex') };
+  };
   const undo = async (detail, selector, label) => {
     await detail.locator(selector).click();
     const confirmation = page.getByRole('dialog', { name: label, exact: true });
@@ -1179,6 +1188,7 @@ try {
   const beforeMonthCharge = await apiState();
   await reviewReport.click();
   await reportPreview.locator('[data-download]').waitFor();
+  const originalMonthPdf = await downloadChargePdf();
   assert.equal((await apiState()).revision, beforeMonthCharge.revision);
   assert.equal(monthlyCharge(beforeMonthCharge.state), undefined);
   await markSent();
@@ -1187,6 +1197,7 @@ try {
   const sent = monthlyCharge(afterMonthCharge.state);
   assert.ok(sent);
   assert.equal(sent.sentDate, today);
+  assert.deepEqual(sent.pix, pix);
   assert.equal(sent.amountCents, 100_000);
   assert.deepEqual(new Set(sent.items.map((item) => item.id)), new Set(monthlyIds));
   assert.equal(afterMonthCharge.state.payments.length, beforeMonthCharge.state.payments.length);
@@ -1226,11 +1237,30 @@ try {
   assert.equal(afterMonthReceipt.state.payments.length, afterMonthCharge.state.payments.length + 20);
   await assertFinanceBadge('Receber', openReceiptsCount - 1);
 
+  await writeAction('settings.save', { ...afterMonthReceipt.state.settings, pix: { ...pix, key: 'pix-novo@example.test' } });
+  const beforeHistoricalPdf = await apiState();
+  assert.notEqual(beforeHistoricalPdf.state.settings.pix.key, sent.pix.key);
   await page.reload();
   assert.equal(await monthCard.locator('[data-charge-pay="' + sent.id + '"]').count(), 0);
   await nav('Cobrar').click();
   await financeHistory.click();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'canShare', { value: ({ files }) => files?.[0]?.type === 'application/pdf' });
+    Object.defineProperty(navigator, 'share', { value: async ({ files }) => {
+      const [file] = files;
+      window.sharedChargePdf = { name: file.name, header: await file.slice(0, 5).text() };
+    } });
+  });
   await openCharge(sent.id);
+  const viewHistoricalPdf = reportPreview.getByRole('link', { name: 'Ver PDF', exact: true });
+  await viewHistoricalPdf.waitFor();
+  assert.equal(await viewHistoricalPdf.getAttribute('target'), '_blank');
+  assert.equal(await viewHistoricalPdf.getAttribute('href'), await reportPreview.getByRole('link', { name: 'Baixar PDF', exact: true }).getAttribute('href'));
+  assert.deepEqual(await downloadChargePdf(), originalMonthPdf);
+  await reportPreview.getByRole('button', { name: 'Compartilhar PDF', exact: true }).click();
+  await page.waitForFunction(() => window.sharedChargePdf);
+  assert.deepEqual(await page.evaluate(() => window.sharedChargePdf), { name: originalMonthPdf.filename, header: '%PDF-' });
+  assert.equal((await apiState()).revision, beforeHistoricalPdf.revision);
   assert.equal(await reportPreview.locator('[data-charge-undo]').count(), 0);
   await reportPreview.locator('[data-charge-payments]').click();
   await waitForView('Recebimentos');
@@ -1246,7 +1276,7 @@ try {
   assert.equal(await receiptPreview.locator('[data-payment-undo]').count(), 1);
   await undo(receiptPreview, '[data-payment-undo]', 'Desfazer pagamento');
   const afterPaymentUndo = await apiState();
-  assert.equal(afterPaymentUndo.revision, afterMonthReceipt.revision + 1);
+  assert.equal(afterPaymentUndo.revision, beforeHistoricalPdf.revision + 1);
   assert.equal(monthlyCharge(afterPaymentUndo.state).id, sent.id);
   assert.deepEqual(afterPaymentUndo.state.payments, afterMonthCharge.state.payments);
 
