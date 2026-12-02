@@ -206,13 +206,16 @@ try {
   assert.equal((await apiState()).state.payments[0].amountCents, 3000);
   await main.locator('[data-select-all]').check();
   await main.locator('[data-statement]').click();
+  await dialog.getByRole('heading', { name: 'Revisar relatório de aulas' }).waitFor();
   await dialog.locator('[data-download]').waitFor();
   assert.match((await dialog.locator('.statement-total').innerText()).replace(/\s+/g, ' '), /R\$ 270,00/);
   assert.match(await dialog.innerText(), /João Exemplo/);
   assert.doesNotMatch(await dialog.innerText(), /Maria Exemplo/);
   const downloaded = page.waitForEvent('download');
   await dialog.locator('[data-download]').click();
-  await (await downloaded).saveAs(join(report, 'cobranca-ficticia.pdf'));
+  const reportDownload = await downloaded;
+  assert.match(reportDownload.suggestedFilename(), /^agenda-sanders-relatorio-de-aulas-\d{4}-\d{2}-\d{2}\.pdf$/);
+  await reportDownload.saveAs(join(report, 'relatorio-ficticio.pdf'));
   await dialog.getByRole('button', { name: 'Fechar', exact: true }).click();
 
   await nav('Indicadores').click();

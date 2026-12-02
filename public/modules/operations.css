@@ -232,9 +232,58 @@
   margin-top: .15rem;
 }
 
+.statement-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .6rem .95rem;
+  margin: 0;
+  padding: .1rem 0 .7rem;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.statement-meta dt,
+.statement-balance span {
+  color: var(--muted);
+  font-size: .83rem;
+}
+
+.statement-meta dd {
+  margin: .15rem 0 0;
+  font-weight: 650;
+}
+
+.statement-detail > summary {
+  cursor: pointer;
+  font-weight: 650;
+  padding: .4rem 0;
+}
+
 .statement-list {
-  max-height: min(45vh, 24rem);
-  overflow-y: auto;
+  margin: .2rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.statement-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .6rem;
+  align-items: start;
+  padding: .7rem 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.statement-list p {
+  margin: .08rem 0 0;
+  font-size: .88rem;
+}
+
+.statement-balance {
+  display: grid;
+  gap: .1rem;
+  text-align: right;
 }
 
 .statement-total {
@@ -253,7 +302,7 @@
 }
 
 .pdf-preview {
-  margin: .75rem 0;
+  padding-top: .15rem;
 }
 
 .pdf-preview iframe {
@@ -459,6 +508,14 @@
 }
 
 @media (max-width: 540px) {
+  .statement-meta {
+    grid-template-columns: 1fr;
+  }
+
+  .statement-actions > .btn {
+    flex: 1 1 8.5rem;
+  }
+
   .insight-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

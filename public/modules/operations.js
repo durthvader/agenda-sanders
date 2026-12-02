@@ -1,6 +1,6 @@
 import { addDays, brl, connectSubjectField, dateLabel, durationInputRules, e, errors,
   isLessonDuration, subjectField, valueCents } from "./ui.js";
-import { createBillingPdf, loadBillingPdf } from "./billing-pdf.js";
+import { billingReportSummary, createBillingPdf, loadBillingPdf } from "./billing-pdf.js";
 
 const statusLabels = {
   completed: "Realizada",
@@ -434,7 +434,7 @@ function billingTable(items, selectable, checked) {
             <th scope="row">
               <div class="billing-lesson">
                 ${selectable && item.balanceCents > 0 ? `
-                  <input type="checkbox" data-item="${e(item.id)}" aria-label="Incluir aula de ${e(item.student)} de ${e(dateLabel(item.date))} às ${e(item.time)} no PDF" ${checked.has(item.id) ? "checked" : ""}>` : ""}
+                  <input type="checkbox" data-item="${e(item.id)}" aria-label="Incluir aula de ${e(item.student)} de ${e(dateLabel(item.date))} às ${e(item.time)} no relatório" ${checked.has(item.id) ? "checked" : ""}>` : ""}
                 <div><strong>${e(item.student)}</strong><span class="muted">${e(dateLabel(item.date, fullDate))} às ${e(item.time)}${item.subject ? " · " + e(item.subject) : ""}${item.status !== "completed" ? " · " + e(statusLabels[item.status]) : ""}</span></div>
               </div>
             </th>
@@ -453,27 +453,52 @@ function billingTable(items, selectable, checked) {
 }
 
 async function openStatement(items, ctx) {
-  const total = items.reduce((sum, item) => sum + item.balanceCents, 0);
+  if (!items.length || items.some((item) => item.payerId !== items[0].payerId)) return;
+  const reportItems = items.map(({
+    date, time, studentId, student, subject, status, duration, actualDuration,
+    chargeCents, paidCents, balanceCents,
+  }) => ({
+    date, time, studentId, student, subject, status, duration, actualDuration,
+    chargeCents, paidCents, balanceCents,
+  }));
+  const { balanceCents, lessonCount, periodStart, periodEnd } = billingReportSummary(reportItems);
   const payer = items[0].payerName;
-  const filename = "agenda-sanders-cobranca-" + ctx.today + ".pdf";
-  const dialog = ctx.dialog("Revisar cobrança", `
-    <p><strong>Para ${e(payer)}</strong></p>
-    <ul class="operation-list statement-list">
-      ${items.map((item) => `
-        <li class="list-row operation-row">
-          <div><strong>${e(item.student)}</strong><p class="muted">${e(dateLabel(item.date, fullDate))} às ${e(item.time)}${item.subject ? " · " + e(item.subject) : ""}${item.status !== "completed" ? " · " + e(statusLabels[item.status]) : ""}</p></div>
-          <strong>${e(brl(item.balanceCents))}</strong>
-        </li>`).join("")}
-    </ul>
-    <p class="statement-total"><span>Total em aberto</span><strong>${e(brl(total))}</strong></p>
-    <p class="muted" data-pdf-status role="status">Preparando PDF…</p>
-    <details class="pdf-preview" data-preview hidden>
-      <summary>Ver PDF</summary>
-      <iframe title="Prévia do resumo de cobrança" data-pdf-frame loading="lazy"></iframe>
-    </details>
-    <div class="actions">
-      <button class="btn primary" data-share type="button" hidden>Compartilhar PDF</button>
-      <a class="btn subtle" data-download hidden>Baixar PDF</a>
+  const filename = "agenda-sanders-relatorio-de-aulas-" + ctx.today + ".pdf";
+  const period = dateLabel(periodStart, fullDate) + (periodStart === periodEnd ? "" : " a " + dateLabel(periodEnd, fullDate));
+  const countLabel = lessonCount === 1 ? "1 aula selecionada" : lessonCount + " aulas selecionadas";
+  const dialog = ctx.dialog("Revisar relatório de aulas", `
+    <div class="stack">
+      <dl class="statement-meta">
+        <div><dt>Destinatário</dt><dd>${e(payer)}</dd></div>
+        <div><dt>Período selecionado</dt><dd>${e(period)}</dd></div>
+      </dl>
+      <details class="statement-detail" ${lessonCount <= 4 ? "open" : ""}>
+        <summary>${e(countLabel)}</summary>
+        <ul class="statement-list">
+          ${reportItems.map((item) => {
+            const minutes = Number.isFinite(item.actualDuration) ? item.actualDuration : item.duration;
+            return `
+            <li>
+              <div>
+                <strong>${e(item.subject || "Aula")}</strong>
+                <p>${e(item.student)}</p>
+                <p class="muted">${e(dateLabel(item.date, fullDate))} às ${e(item.time)} · ${e(statusLabels[item.status])}${item.status === "completed" && minutes > 0 ? " · " + e(durationText(minutes)) : ""}</p>
+              </div>
+              <div class="statement-balance"><span class="muted">Em aberto</span><strong>${e(brl(item.balanceCents))}</strong></div>
+            </li>`;
+          }).join("")}
+        </ul>
+      </details>
+      <p class="statement-total"><span>Total em aberto</span><strong>${e(brl(balanceCents))}</strong></p>
+      <p class="muted" data-pdf-status role="status">Preparando relatório…</p>
+      <details class="pdf-preview" data-preview hidden>
+        <summary>Visualizar PDF</summary>
+        <iframe title="Prévia do relatório de aulas" data-pdf-frame loading="lazy"></iframe>
+      </details>
+      <div class="actions statement-actions">
+        <button class="btn primary" data-share type="button" hidden>Compartilhar PDF</button>
+        <a class="btn subtle" data-download hidden>Baixar PDF</a>
+      </div>
     </div>
   `);
 
@@ -484,9 +509,10 @@ async function openStatement(items, ctx) {
   try {
     const JsPDF = await loadBillingPdf();
     if (!dialog.open) return;
-    const pdf = createBillingPdf(JsPDF, { payer, issuedOn: ctx.today, items });
+    const pdf = createBillingPdf(JsPDF, { payer, issuedOn: ctx.today, items: reportItems });
     const blob = pdf.output("blob");
     const url = URL.createObjectURL(blob);
+    dialog.addEventListener("close", () => URL.revokeObjectURL(url), { once: true });
     const file = new File([blob], filename, { type: "application/pdf" });
     download.href = url;
     download.download = filename;
@@ -497,11 +523,10 @@ async function openStatement(items, ctx) {
       if (preview.open && !frame.hasAttribute("src")) frame.src = url;
     });
     preview.hidden = false;
-    const sharing = { files: [file], title: "Resumo de cobrança" };
+    const sharing = { files: [file], title: "Relatório de aulas" };
     const canShare = typeof navigator.share === "function" && navigator.canShare?.({ files: [file] });
     share.hidden = !canShare;
     status.textContent = canShare ? "" : "Baixe o PDF para enviá-lo pelo aplicativo que preferir.";
-    dialog.addEventListener("close", () => URL.revokeObjectURL(url), { once: true });
     share.addEventListener("click", async () => {
       try {
         await navigator.share(sharing);
@@ -570,7 +595,7 @@ export function renderBilling(root, ctx) {
         ${selectable ? `
           <div class="statement-controls">
             <label class="checkbox-label"><input type="checkbox" data-select-all> Selecionar aulas em aberto</label>
-            <button class="btn primary" data-statement type="button">Revisar PDF</button>
+            <button class="btn primary" data-statement type="button">Revisar relatório</button>
           </div>` : ""}
       </section>
       <div class="stack">
@@ -579,7 +604,7 @@ export function renderBilling(root, ctx) {
             <div class="card-head operation-row">
               <div><h2>${e(items[0].payerName)}</h2><p class="muted">${e(brl(sumItems(items, "balanceCents")))} em aberto</p></div>
               ${groups.size > 1 && items.some((item) => item.balanceCents > 0) ? `
-                <button class="btn subtle" data-payer-group="${e(id)}" type="button">Selecionar cobrança</button>` : ""}
+                <button class="btn subtle" data-payer-group="${e(id)}" type="button">Selecionar para relatório</button>` : ""}
             </div>
             ${billingTable(items, selectable, selected)}
           </section>`).join("") : `
@@ -600,7 +625,7 @@ export function renderBilling(root, ctx) {
       }
       if (statement) {
         statement.disabled = selected.size === 0;
-        statement.textContent = selected.size ? "Revisar PDF (" + selected.size + ")" : "Revisar PDF";
+        statement.textContent = selected.size ? "Revisar relatório (" + selected.size + ")" : "Revisar relatório";
       }
     }
 
