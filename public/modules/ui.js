@@ -12,7 +12,6 @@ export function durationInputRules(savedDuration) {
 }
 
 const moneyFormat = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
-const suggestedSubjects = ['Matemática', 'Português', 'Ciências', 'História', 'Geografia', 'Inglês', 'Física', 'Química', 'Biologia', 'Redação'];
 
 export function e(value) {
   return String(value ?? '').replace(/[&<>"']/g, (character) => ({
@@ -39,11 +38,9 @@ export function moneyInput(cents) {
   return cents == null ? '' : (cents / 100).toFixed(2).replace('.', ',');
 }
 
-export function subjectField(lessons, selected = '') {
-  const names = new Map();
-  for (const name of [...suggestedSubjects, ...lessons.map((lesson) => lesson.subject), selected]) {
-    if (name) names.set(name.toLocaleLowerCase('pt-BR'), name);
-  }
+export function subjectField(catalog = [], selected = '') {
+  const names = new Map(catalog.map((name) => [name.toLocaleLowerCase('pt-BR'), name]));
+  if (selected) names.set(selected.toLocaleLowerCase('pt-BR'), selected);
   const subjects = [...names.values()].sort((a, b) => a.localeCompare(b, 'pt-BR'));
   return `<div class="stack wide">
     <label class="field">Matéria

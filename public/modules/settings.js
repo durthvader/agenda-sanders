@@ -1,4 +1,4 @@
-import { e, errors } from "./ui.js";
+import { dateLabel, e, errors } from "./ui.js";
 
 const days = ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"];
 
@@ -58,17 +58,81 @@ function tariffRow(tariff) {
     </div>`;
 }
 
-function holidayRow(holiday) {
-  return `
-    <div class="settings-row holiday-row" data-setting-row>
-      <label class="field">Data
-        <input data-key="date" type="date" value="${e(holiday.date ?? "")}" required>
-      </label>
-      <label class="field">Nome do feriado
-        <input data-key="name" value="${e(holiday.name ?? "")}" maxlength="120" placeholder="Ex. Ano Novo" required>
-      </label>
-      ${removeButton("holidays", "Remover feriado")}
-    </div>`;
+function holidayGroups(holidays, openYears = new Set()) {
+  if (!holidays.length) return '<p class="muted">Nenhum feriado cadastrado.</p>';
+  const years = new Map();
+  for (const holiday of [...holidays].sort((a, b) => a.date.localeCompare(b.date))) {
+    const year = holiday.date.slice(0, 4);
+    if (!years.has(year)) years.set(year, []);
+    years.get(year).push(holiday);
+  }
+  return [...years].reverse().map(([year, dates]) => `
+    <details class="settings-list-group" data-year="${year}" ${openYears.has(year) ? "open" : ""}>
+      <summary><strong>${year}</strong><span class="muted">${dates.length} ${dates.length === 1 ? "feriado" : "feriados"}</span></summary>
+      <ul class="settings-compact-list">
+        ${dates.map((holiday) => `
+          <li>
+            <time datetime="${e(holiday.date)}">${e(dateLabel(holiday.date, { day: "2-digit", month: "2-digit" }))}</time>
+            <span>${e(holiday.name)}</span>
+            <button class="btn subtle settings-list-edit" type="button" data-holiday-edit="${e(holiday.date)}"
+              aria-label="Editar ${e(holiday.name)}">Editar</button>
+          </li>`).join("")}
+      </ul>
+    </details>`).join("");
+}
+
+function subjectList(subjects, expanded = false) {
+  if (!subjects.length) return '<p class="muted">Nenhuma matéria cadastrada.</p>';
+  return `<details class="settings-list-group" ${expanded ? "open" : ""}>
+    <summary><strong>${subjects.length} ${subjects.length === 1 ? "matéria cadastrada" : "matérias cadastradas"}</strong></summary>
+    <ul class="settings-compact-list">
+      ${subjects.map((name, index) => `
+        <li><span>${e(name)}</span>
+          <button class="btn subtle settings-list-edit" type="button" data-subject-edit="${index}"
+            aria-label="Editar ${e(name)}">Editar</button>
+        </li>`).join("")}
+    </ul>
+  </details>`;
+}
+
+function compactSection(key, title, action, content) {
+  return `<section class="card settings-card">
+    <div class="card-head settings-compact-head">
+      <h2>${title}</h2>
+      <button class="btn subtle" type="button" data-add-item="${key}">${action}</button>
+    </div>
+    <div class="settings-compact-groups" data-compact-list="${key}">${content}</div>
+  </section>`;
+}
+
+function openListEditor(ctx, { title, fields, apply, remove }) {
+  const dialog = ctx.dialog(title, `
+    <form class="stack">${fields}
+      <p class="form-error" role="alert" data-error hidden></p>
+      <div class="actions">
+        ${remove ? '<button class="btn danger" type="button" data-delete-item>Remover</button>' : ""}
+        <button class="btn subtle" type="button" data-close-editor>Voltar</button>
+        <button class="btn primary" type="submit">Aplicar</button>
+      </div>
+    </form>`);
+  const form = dialog.querySelector("form");
+
+  function finish(change) {
+    try {
+      const next = change();
+      dialog.close();
+      next?.focus({ preventScroll: true });
+    } catch (error) {
+      errors(form, error);
+    }
+  }
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    finish(() => apply(new FormData(form)));
+  });
+  form.querySelector("[data-delete-item]")?.addEventListener("click", () => finish(remove));
+  form.querySelector("[data-close-editor]").addEventListener("click", () => dialog.close());
 }
 
 function settingRows(form, key) {
@@ -83,7 +147,7 @@ function endTime(row) {
   return row.querySelector("[data-midnight]").checked ? "24:00" : fieldValue(row, "end");
 }
 
-function collectSettings(form) {
+function collectSettings(form, { holidays, subjects }) {
   const availability = settingRows(form, "availability").map((row) => {
     const day = Number(fieldValue(row, "day"));
     const start = fieldValue(row, "start");
@@ -112,15 +176,7 @@ function collectSettings(form) {
     return tariff;
   });
 
-  const holidays = settingRows(form, "holidays").map((row) => {
-    return { date: fieldValue(row, "date"), name: fieldValue(row, "name").trim() };
-  });
-  if (holidays.some((holiday) => !holiday.name)) throw new Error("Dê um nome a cada feriado.");
-  if (new Set(holidays.map((holiday) => holiday.date)).size !== holidays.length) {
-    throw new Error("Cada data pode ter um feriado cadastrado.");
-  }
-
-  return { availability, tariffs, holidays };
+  return { availability, tariffs, holidays, subjects };
 }
 
 function dataSection(key, title, instructions, markup, empty, action) {
@@ -134,7 +190,10 @@ function dataSection(key, title, instructions, markup, empty, action) {
 }
 
 export function renderSettings(root, ctx) {
-  const { availability, tariffs, holidays } = ctx.state.settings;
+  const { availability, tariffs } = ctx.state.settings;
+  const savedSettings = JSON.stringify(ctx.state.settings);
+  let holidays = [...ctx.state.settings.holidays];
+  let subjects = [...(ctx.state.settings.subjects ?? [])].sort((a, b) => a.localeCompare(b, "pt-BR"));
   root.innerHTML = `
     <header class="page-head"><div><h1>Ajustes</h1><p class="muted">Defina os horários da agenda e os ajustes de preço.</p></div></header>
     <form class="stack settings-form">
@@ -154,15 +213,10 @@ export function renderSettings(root, ctx) {
         "Nenhum ajuste cadastrado.",
         "Adicionar ajuste",
       )}
-      ${dataSection(
-        "holidays",
-        "Feriados",
-        "Cadastre as datas para aplicar o ajuste de feriado.",
-        holidays.map(holidayRow).join(""),
-        "Nenhum feriado cadastrado.",
-        "Adicionar feriado",
-      )}
+      ${compactSection("holidays", "Feriados", "Adicionar feriado", holidayGroups(holidays))}
+      ${compactSection("subjects", "Matérias", "Adicionar matéria", subjectList(subjects))}
       <div class="settings-save">
+        <p class="muted" role="status" data-list-draft hidden>Salve os ajustes para gravar as alterações.</p>
         <p class="form-error" role="alert" tabindex="-1" data-error></p>
         <div class="actions"><button class="btn primary" type="submit">Salvar ajustes</button></div>
       </div>
@@ -177,8 +231,90 @@ export function renderSettings(root, ctx) {
   const defaults = {
     availability: () => availabilityRow({ day: 1, start: "08:00", end: "18:00" }),
     tariffs: () => tariffRow({ kind: "holiday", name: "", percent: 0 }),
-    holidays: () => holidayRow({ date: "", name: "" }),
   };
+  const holidayList = form.querySelector('[data-compact-list="holidays"]');
+  const subjectsPanel = form.querySelector('[data-compact-list="subjects"]');
+  const holidayAdd = form.querySelector('[data-add-item="holidays"]');
+  const subjectAdd = form.querySelector('[data-add-item="subjects"]');
+  const draftNotice = form.querySelector("[data-list-draft]");
+
+  function updateHolidays(date) {
+    const openYears = new Set([...holidayList.querySelectorAll("details[open]")].map((group) => group.dataset.year));
+    if (date) openYears.add(date.slice(0, 4));
+    holidayList.innerHTML = holidayGroups(holidays, openYears);
+    draftNotice.hidden = false;
+    return date ? holidayList.querySelector('[data-holiday-edit="' + date + '"]') : holidayAdd;
+  }
+
+  function editHoliday(holiday) {
+    openListEditor(ctx, {
+      title: holiday ? "Editar feriado" : "Adicionar feriado",
+      fields: `
+        <label class="field">Data
+          <input name="date" type="date" min="1900-01-01" max="9999-12-31" value="${e(holiday?.date)}" required>
+        </label>
+        <label class="field">Nome do feriado
+          <input name="name" value="${e(holiday?.name)}" maxlength="120" required>
+        </label>`,
+      apply(data) {
+        const date = data.get("date");
+        const name = data.get("name").trim();
+        if (!name) throw new Error("Dê um nome ao feriado.");
+        if (holidays.some((item) => item !== holiday && item.date === date)) {
+          throw new Error("Já há um feriado cadastrado nessa data.");
+        }
+        holidays = [...holidays.filter((item) => item !== holiday), { date, name }];
+        return updateHolidays(date);
+      },
+      remove: holiday ? () => {
+        holidays = holidays.filter((item) => item !== holiday);
+        return updateHolidays();
+      } : undefined,
+    });
+  }
+
+  function updateSubjects(name) {
+    subjects.sort((a, b) => a.localeCompare(b, "pt-BR"));
+    subjectsPanel.innerHTML = subjectList(subjects, true);
+    draftNotice.hidden = false;
+    return name ? subjectsPanel.querySelector('[data-subject-edit="' + subjects.indexOf(name) + '"]') : subjectAdd;
+  }
+
+  function editSubject(index) {
+    const existing = subjects[index];
+    openListEditor(ctx, {
+      title: existing ? "Editar matéria" : "Adicionar matéria",
+      fields: `<label class="field">Nome da matéria
+        <input name="name" value="${e(existing)}" maxlength="120" required>
+      </label>`,
+      apply(data) {
+        const name = data.get("name").trim().normalize("NFC");
+        if (!name) throw new Error("Dê um nome à matéria.");
+        if (subjects.some((item, position) => position !== index &&
+          item.toLocaleLowerCase("pt-BR") === name.toLocaleLowerCase("pt-BR"))) {
+          throw new Error("Já há uma matéria com esse nome.");
+        }
+        if (existing) subjects[index] = name;
+        else subjects.push(name);
+        return updateSubjects(name);
+      },
+      remove: existing ? () => {
+        subjects.splice(index, 1);
+        return updateSubjects();
+      } : undefined,
+    });
+  }
+
+  holidayAdd.addEventListener("click", () => editHoliday());
+  holidayList.addEventListener("click", (event) => {
+    const edit = event.target.closest("[data-holiday-edit]");
+    if (edit) editHoliday(holidays.find((holiday) => holiday.date === edit.dataset.holidayEdit));
+  });
+  subjectAdd.addEventListener("click", () => editSubject());
+  subjectsPanel.addEventListener("click", (event) => {
+    const edit = event.target.closest("[data-subject-edit]");
+    if (edit) editSubject(Number(edit.dataset.subjectEdit));
+  });
 
   function showEmpty(key) {
     form.querySelector('[data-empty="' + key + '"]').hidden = settingRows(form, key).length > 0;
@@ -221,7 +357,10 @@ export function renderSettings(root, ctx) {
     const button = form.querySelector("button[type=submit]");
     button.disabled = true;
     try {
-      await ctx.write("settings.save", collectSettings(form));
+      if (JSON.stringify(ctx.state.settings) !== savedSettings) {
+        throw new Error("Reabra Ajustes para carregar as mudanças feitas em outra aba.");
+      }
+      await ctx.write("settings.save", collectSettings(form, { holidays, subjects }));
       ctx.toast("Ajustes salvos.");
       ctx.redraw();
     } catch (error) {

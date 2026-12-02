@@ -413,8 +413,81 @@
   grid-template-columns: 1.5fr 1.25fr minmax(5rem, .7fr) auto;
 }
 
-.holiday-row {
-  grid-template-columns: minmax(8rem, 1fr) 2fr auto;
+.settings-compact-head {
+  flex-wrap: wrap;
+}
+
+.settings-compact-groups {
+  display: grid;
+  gap: .4rem;
+  margin-top: .65rem;
+}
+
+.settings-list-group {
+  border: 1px solid var(--line);
+  border-radius: .6rem;
+}
+
+.settings-list-group > summary {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  min-height: 2.55rem;
+  padding: .43rem .7rem;
+  list-style: none;
+  cursor: pointer;
+}
+
+.settings-list-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.settings-list-group > summary::after {
+  content: "";
+  width: .39rem;
+  height: .39rem;
+  border: solid var(--accent);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  margin: 0 .16rem .18rem auto;
+}
+
+.settings-list-group[open] > summary::after {
+  transform: rotate(225deg);
+  margin-bottom: -.15rem;
+}
+
+.settings-compact-list {
+  list-style: none;
+  margin: 0;
+  padding-inline: .65rem;
+}
+
+.settings-compact-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .55rem;
+  padding-block: .22rem;
+  border-top: 1px solid var(--line);
+}
+
+.settings-compact-list li:has(time) {
+  grid-template-columns: 3rem minmax(0, 1fr) auto;
+}
+
+.settings-compact-list time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-compact-list li > span {
+  overflow-wrap: anywhere;
+}
+
+.settings-compact-list .settings-list-edit {
+  min-height: 2rem;
+  padding: .22rem .55rem;
 }
 
 .midnight-option,
@@ -431,6 +504,10 @@
   justify-content: space-between;
   align-items: center;
   gap: .6rem;
+}
+
+.settings-save > p {
+  margin: 0;
 }
 
 .settings-backup {
@@ -517,8 +594,7 @@
   }
 
   .slot-row,
-  .tariff-row,
-  .holiday-row {
+  .tariff-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -527,8 +603,8 @@
     grid-column: 1 / -1;
   }
 
-  .holiday-row .settings-remove {
-    justify-self: start;
+  .settings-compact-list .settings-list-edit {
+    min-height: 2.5rem;
   }
 
   .settings-save {

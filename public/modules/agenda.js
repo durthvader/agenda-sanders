@@ -350,7 +350,7 @@ function openLesson(ctx, original) {
           <option value="">Selecione um aluno</option>
           ${options.map(student => `<option value="${e(student.id)}" ${student.id === selected?.id ? 'selected' : ''}>${e(student.name)}</option>`).join('')}
         </select></label>
-        ${subjectField(state.lessons, original.subject)}
+        ${subjectField(state.settings.subjects, original.subject)}
         <label class="field">Data<input type="date" name="date" value="${e(date)}" required></label>
         <label class="field">Início<input type="time" name="time" value="${e(time)}" required></label>
         <label class="field">Duração em minutos<input type="number" name="duration" ${durationInputRules(original.duration)} value="${e(duration)}" required></label>

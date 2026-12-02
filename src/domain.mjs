@@ -3,6 +3,7 @@ const MINUTE_MS = 60_000
 const DURATION_STEP = 30
 const DEFAULT_LESSON_DURATION = 90
 const AGENDA_TIMEZONE = 'America/Fortaleza'
+const DEFAULT_SUBJECTS = ['Matemática', 'Português', 'Ciências', 'História', 'Geografia', 'Inglês', 'Física', 'Química', 'Biologia', 'Redação']
 const contactTypesAllowed = new Set(['pai', 'mae', 'avos', 'tios', 'outro'])
 const datePattern = /^(\d{4})-(\d{2})-(\d{2})$/
 const timePattern = /^([01]\d|2[0-3]):([0-5]\d)$/
@@ -138,6 +139,7 @@ export function initialState() {
       availability: [1, 2, 3, 4, 5].map(day => ({ day, start: '08:00', end: '18:00' })),
       tariffs: [],
       holidays: [],
+      subjects: [...DEFAULT_SUBJECTS],
     },
     students: [],
     contacts: [],
@@ -150,6 +152,39 @@ export function initialState() {
 function arrayField(value, field, maxLength) {
   if (!Array.isArray(value) || value.length > maxLength) fail(`Confira ${field}.`)
   return value
+}
+
+function subjectKey(value) {
+  return typeof value === 'string' ? value.trim().normalize('NFC').toLocaleLowerCase('pt-BR') : ''
+}
+
+export function legacySubjectCatalog(lessons) {
+  const subjects = new Map(DEFAULT_SUBJECTS.map(label => [subjectKey(label), label]))
+  for (const lesson of lessons) {
+    const key = subjectKey(lesson.subject)
+    if (key && !subjects.has(key)) subjects.set(key, lesson.subject.trim())
+  }
+  return [...subjects.values()]
+}
+
+function readSubjects(value) {
+  if (!Array.isArray(value)) fail('Confira a lista de matérias.')
+  const keys = new Set()
+  return value.map(item => {
+    const label = requiredText(item, 'o nome da matéria')
+    const key = subjectKey(label)
+    if (keys.has(key)) fail(`A matéria “${label}” aparece mais de uma vez na lista.`)
+    keys.add(key)
+    return label
+  })
+}
+
+function rememberSubject(state, subject, previousSubject) {
+  const key = subjectKey(subject)
+  if (!key || key === subjectKey(previousSubject)) return
+  const { subjects } = state.settings
+  if (subjects.some(label => subjectKey(label) === key)) return
+  subjects.push(subject)
 }
 
 function saveContact(state, data) {
@@ -313,6 +348,7 @@ function createLesson(state, data) {
     return lesson
   })
   if (!created.length) fail('Mantenha pelo menos uma data na agenda.')
+  rememberSubject(state, created[0].subject)
   state.lessons.push(...created)
   return { lessons: created }
 }
@@ -324,6 +360,7 @@ function editLesson(state, data) {
   if (!student.active && current.studentId !== student.id) fail('Escolha um aluno ativo para marcar a aula.', 409)
   const lesson = buildLesson(state, { ...current, ...data }, student, { current })
   ensureFree(state, lesson, current.id)
+  rememberSubject(state, lesson.subject, current.subject)
   Object.assign(current, lesson)
   return current
 }
@@ -396,7 +433,7 @@ function saveLessonResult(state, current, data, now, paidCents = 0) {
     if (current.seriesId) replacement.seriesId = current.seriesId
   }
 
-  Object.assign(current, {
+  const result = {
     status,
     subject,
     actualDuration,
@@ -405,7 +442,9 @@ function saveLessonResult(state, current, data, now, paidCents = 0) {
     cancelledBy,
     resolutionDate: current.resolutionDate ?? localParts(now.getTime(), state.settings.timezone).date,
     resolvedAt: current.resolvedAt ?? now.toISOString(),
-  })
+  }
+  if (status === 'completed') rememberSubject(state, subject, current.subject)
+  Object.assign(current, result)
   if (replacement) {
     current.replacementId = replacement.id
     state.lessons.push(replacement)
@@ -532,6 +571,7 @@ function saveSettings(state, data) {
     availability: readAvailability(data.availability),
     tariffs: readTariffs(data.tariffs),
     holidays: readHolidays(data.holidays),
+    subjects: data.subjects === undefined ? state.settings.subjects : readSubjects(data.subjects),
   }
   if (timezone !== state.settings.timezone) {
     const lessons = state.lessons.map(lesson => lesson.status === 'scheduled' ? {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { applyAction, initialState } from '../src/domain.mjs'
+import { readState } from '../src/storage.mjs'
 
 function setup(now = '2026-12-01T20:00:00Z') {
   const state = initialState()
@@ -49,6 +50,73 @@ test('o resultado da aula registra a matéria quando informada e preserva o cont
   assert.equal(cancel.subject, 'Matemática')
   assert.equal(rescheduled.subject, '')
   assert.equal(replacement.subject, '')
+})
+
+test('os ajustes permitem editar e esvaziar a lista de matérias', () => {
+  const { run, state, settings } = setup()
+  assert.ok(state.settings.subjects.includes('Matemática'))
+  assert.ok(state.settings.subjects.includes('Redação'))
+  settings({ subjects: [' Inglês ', 'Oficina de escrita'] })
+  assert.deepEqual(state.settings.subjects, ['Inglês', 'Oficina de escrita'])
+  assert.throws(() => settings({ subjects: ['Química', 'QUI\u0301MICA'] }), { status: 400 })
+  assert.throws(() => settings({ subjects: ['  '] }), { status: 400 })
+  assert.throws(() => settings({ subjects: [null] }), { status: 400 })
+  assert.throws(() => settings({ subjects: ['a'.repeat(121)] }), { status: 400 })
+  assert.throws(() => settings({ subjects: 'Matemática' }), { status: 400 })
+  assert.deepEqual(state.settings.subjects, ['Inglês', 'Oficina de escrita'])
+  settings({ subjects: [] })
+  const { timezone, availability, tariffs, holidays } = state.settings
+  run('settings.save', { timezone, availability, tariffs, holidays })
+  assert.deepEqual(state.settings.subjects, [])
+})
+
+test('matérias novas entram na lista após salvar uma aula ou mudar sua matéria', () => {
+  const { run, state, create, settings } = setup()
+  settings({ subjects: [] })
+  const [first] = create('2026-11-30', '08:00', { subject: ' Canto ' })
+  const [second] = create('2026-11-30', '09:00', { subject: 'canto' })
+  assert.deepEqual(state.settings.subjects, ['Canto'])
+  assert.throws(() => create('2026-11-30', '08:30', { subject: 'Violão' }), { status: 409 })
+  assert.throws(() => run('lesson.edit', { id: second.id, time: '08:30', subject: 'Bateria' }), { status: 409 })
+  assert.deepEqual(state.settings.subjects, ['Canto'])
+  run('lesson.edit', { id: first.id, subject: 'Música' })
+  run('lesson.resolve', { id: second.id, status: 'completed', subject: 'Teoria musical' })
+  assert.deepEqual(state.settings.subjects, ['Canto', 'Música', 'Teoria musical'])
+})
+
+test('retirar uma matéria da lista preserva as aulas marcadas e o histórico', () => {
+  const { run, state, create, settings } = setup()
+  const [past] = create('2026-11-30', '09:00', { subject: 'Literatura' })
+  const [upcoming] = create('2026-12-10', '08:00', { subject: 'Literatura' })
+  settings({ subjects: [] })
+  run('lesson.edit', { id: upcoming.id, time: '09:00', subject: 'LITERATURA' })
+  run('lesson.resolve', { id: past.id, status: 'completed', subject: 'Literatura' })
+  run('lesson.resolve', { id: upcoming.id, status: 'rescheduled', replacement: { date: '2026-12-11', time: '11:00' } })
+  const replacement = state.lessons.find(lesson => lesson.id === upcoming.replacementId)
+  assert.equal(past.subject, 'Literatura')
+  assert.equal(upcoming.subject, 'LITERATURA')
+  assert.equal(replacement.subject, 'LITERATURA')
+  assert.deepEqual(state.settings.subjects, [])
+})
+
+test('registros antigos recuperam matérias das aulas e uma lista gravada tem prioridade', async () => {
+  const state = initialState()
+  const { subjects: initialSubjects, ...legacySettings } = state.settings
+  const lessons = ['ciências', ' Teatro ', 'TEATRO', '', 'Viola']
+  const rows = lessons.map((subject, index) => ({ collection: 'lessons', body: JSON.stringify({ id: String(index), subject }) }))
+  function database(settings) {
+    const records = settings ? [...rows, { collection: 'settings', body: JSON.stringify(settings) }] : rows
+    return { prepare: () => ({ all: async () => ({ results: records }) }) }
+  }
+  for (const previous of [null, legacySettings]) {
+    const loaded = await readState(database(previous))
+    assert.deepEqual(loaded.state.settings.subjects, [...initialSubjects, 'Teatro', 'Viola'])
+    assert.deepEqual(loaded.state.lessons.map(lesson => lesson.subject), lessons)
+  }
+  for (const saved of [[], ['Filosofia']]) {
+    const loaded = await readState(database({ ...legacySettings, subjects: saved }))
+    assert.deepEqual(loaded.state.settings.subjects, saved)
+  }
 })
 
 test('a duração inicial é de 90 minutos e a agenda aproveita a duração cadastrada', () => {

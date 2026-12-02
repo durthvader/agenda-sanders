@@ -1,4 +1,4 @@
-import { initialState } from './domain.mjs';
+import { initialState, legacySubjectCatalog } from './domain.mjs';
 
 const collections = ['students', 'contacts', 'lessons', 'blocks', 'payments'];
 
@@ -19,6 +19,9 @@ export async function readState(db) {
       state[row.collection].push(value);
       records.set(row.collection + '/' + value.id, row.body);
     }
+  }
+  if (!records.has('settings/main') || !Array.isArray(state.settings.subjects)) {
+    state.settings.subjects = legacySubjectCatalog(state.lessons);
   }
   return { state, records, revision: results[0].revision, token: results[0].request_id };
 }

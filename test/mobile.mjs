@@ -246,9 +246,55 @@ try {
   await page.locator('.mobile-actions [data-view="settings"]').click();
   await main.getByRole('heading', { name: 'Ajustes', exact: true }).waitFor();
   assert.equal(await main.locator('[name="timezone"]').count(), 0);
-  await main.getByRole('button', { name: 'Salvar ajustes', exact: true }).click();
-  await page.getByText('Ajustes salvos.', { exact: true }).waitFor();
-  assert.equal((await apiState()).state.settings.timezone, 'America/Fortaleza');
+  const saveSettings = async () => {
+    await main.getByRole('button', { name: 'Salvar ajustes', exact: true }).click();
+    await main.locator('[data-list-draft]').waitFor({ state: 'hidden' });
+    await page.getByText('Ajustes salvos.', { exact: true }).waitFor();
+  };
+  const year = Number(today.slice(0, 4));
+  const holidayDates = [year + '-06-24', (year + 1) + '-06-24'];
+  const holidayYear = (value) => main.locator('details[data-year="' + value + '"]');
+  const isExpanded = (details) => details.evaluate((element) => element.open);
+  const subjects = main.locator('[data-compact-list="subjects"] details');
+  assert.equal(await isExpanded(subjects), false);
+  for (const [index, date] of holidayDates.entries()) {
+    await main.getByRole('button', { name: 'Adicionar feriado', exact: true }).click();
+    await dialog.getByRole('heading', { name: 'Adicionar feriado', exact: true }).waitFor();
+    await dialog.getByLabel('Data', { exact: true }).fill(date);
+    await dialog.getByLabel('Nome do feriado', { exact: true }).fill('Feriado de teste ' + (index + 1));
+    await submit();
+  }
+  await saveSettings();
+  assert.equal(await isExpanded(holidayYear(year)), false);
+  assert.equal(await isExpanded(holidayYear(year + 1)), false);
+  await holidayYear(year).locator('summary').click();
+  await holidayYear(year).locator('[data-holiday-edit="' + holidayDates[0] + '"]').click();
+  assert.equal(await dialog.getByLabel('Data', { exact: true }).inputValue(), holidayDates[0]);
+  await dialog.getByLabel('Nome do feriado', { exact: true }).fill('Feriado atualizado');
+  await submit();
+  assert.equal(await isExpanded(holidayYear(year)), true);
+  assert.equal(await isExpanded(holidayYear(year + 1)), false);
+
+  await main.getByRole('button', { name: 'Adicionar matéria', exact: true }).click();
+  await dialog.getByLabel('Nome da matéria', { exact: true }).fill('Música de câmara');
+  await submit();
+  await subjects.getByRole('button', { name: 'Editar História da arte', exact: true }).click();
+  await dialog.getByLabel('Nome da matéria', { exact: true }).fill('Artes visuais');
+  await submit();
+  await saveSettings();
+  assert.equal(await isExpanded(holidayYear(year + 1)), false);
+  assert.equal(await isExpanded(subjects), false);
+  const saved = (await apiState()).state;
+  assert.equal(saved.settings.timezone, 'America/Fortaleza');
+  assert.deepEqual(saved.settings.holidays, [
+    { date: holidayDates[0], name: 'Feriado atualizado' },
+    { date: holidayDates[1], name: 'Feriado de teste 2' },
+  ]);
+  assert.ok(saved.settings.subjects.includes('Música de câmara'));
+  assert.ok(saved.settings.subjects.includes('Artes visuais'));
+  assert.ok(!saved.settings.subjects.includes('História da arte'));
+  assert.equal(saved.lessons.find((entry) => entry.id === original.id).subject, 'História da arte');
+  assert.equal(saved.lessons.find((entry) => entry.id === replacement.id).subject, 'História da arte');
   const backup = await context.request.get('/api/export');
   assert.equal(backup.status(), 200);
   assert.match(backup.headers()['content-disposition'], /attachment/);
@@ -293,6 +339,11 @@ try {
 
   await nav('Agenda').click();
   await main.getByRole('heading', { name: 'Agenda', exact: true }).waitFor();
+  await main.getByRole('button', { name: 'Nova aula', exact: true }).click();
+  const newLessonSubjects = dialog.locator('[name="subject"] option');
+  assert.equal(await newLessonSubjects.filter({ hasText: 'Artes visuais' }).count(), 1);
+  assert.equal(await newLessonSubjects.filter({ hasText: 'História da arte' }).count(), 0);
+  await dialog.getByRole('button', { name: 'Fechar', exact: true }).click();
   await main.locator('[data-jump]').fill(past);
   assert.equal(await weekDay(past).locator('.agenda-week-count').innerText(), '2');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
@@ -301,7 +352,7 @@ try {
   await page.getByRole('heading', { name: 'Entre na sua agenda' }).waitFor();
   assert.equal((await context.request.get('/api/state')).status(), 401);
   assert.deepEqual(failures, []);
-  console.log('Fluxo no celular aprovado. Matérias por aula, preço por hora e PDF para um responsável verificados.');
+  console.log('Fluxo no celular aprovado. Feriados por ano, catálogo de matérias, histórico e PDF verificados.');
 } catch (error) {
   console.error(log.split('\n').slice(-22).join('\n'));
   throw error;

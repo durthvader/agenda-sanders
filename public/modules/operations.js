@@ -79,7 +79,7 @@ export function openLessonResolution(lesson, ctx, { future = false, onSaved = ct
         </select>
       </label>
       <fieldset data-completed class="form-fields stack">
-        ${subjectField(ctx.state.lessons, lesson.subject)}
+        ${subjectField(ctx.state.settings.subjects, lesson.subject)}
         <label class="field">Duração real em minutos
           <input name="actualDuration" type="number" ${durationInputRules(initialDuration)} value="${e(initialDuration)}" required>
         </label>

@@ -27,6 +27,8 @@ Abra [a agenda local](http://127.0.0.1:8787/) e entre com a chave gerada na prim
 
 A agenda usa o horário de Fortaleza (`America/Fortaleza`).
 
+Em **Ajustes**, abra o ano em **Feriados** para consultar ou editar as datas. A seção **Matérias** controla as opções do seletor de aulas. Depois de adicionar, editar ou remover um item nessas listas, clique em **Salvar ajustes**.
+
 O app calcula o valor proporcional à duração. Uma aula de 90 minutos a R$ 60 por hora custa R$ 90 antes dos ajustes. Cadastre as datas dos feriados que você quer usar. Se houver mais de um ajuste de preço aplicável, vale o maior percentual. As faixas de horário usam o início da aula. O preço, o ajuste aplicado e o contato financeiro ficam registrados por aula.
 
 ## Testes e manutenção
