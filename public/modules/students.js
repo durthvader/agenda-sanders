@@ -75,16 +75,16 @@ export function renderStudents(root, ctx) {
   const enrollment = ctx.state.students.filter(student => student.active).length
   const inactive = ctx.state.students.length - enrollment
   root.innerHTML = `
-    <div class="page-actions page-create-actions">
+    <div class="page-actions page-create-actions student-toolbar">
+      <div class="field student-search">
+        <input type="search" data-find-student aria-label="Buscar aluno" placeholder="Buscar aluno" value="${e(search)}">
+      </div>
       <button type="button" class="btn primary page-create" data-add-student>Novo aluno</button>
     </div>
     <div class="section-tabs student-status-tabs" role="group" aria-label="Situação do cadastro">
       <button type="button" data-filter="active" aria-pressed="${filter === 'active'}">Ativos <span class="section-tabs-count">${enrollment}</span></button>
       <button type="button" data-filter="inactive" aria-pressed="${filter === 'inactive'}">Inativos <span class="section-tabs-count">${inactive}</span></button>
       <button type="button" data-filter="all" aria-pressed="${filter === 'all'}">Todos</button>
-    </div>
-    <div class="field student-search">
-      <input type="search" data-find-student aria-label="Buscar aluno" placeholder="Buscar aluno" value="${e(search)}">
     </div>
     <div data-student-list aria-live="polite"></div>`
 

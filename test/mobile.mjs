@@ -182,7 +182,6 @@ try {
     assert.equal(await main.locator('[data-finance-tab="queue"]').getAttribute('aria-current'), 'page');
   }
   await nav('Alunos').click();
-  assert.deepEqual(await searchGeometry('[data-find-student]'), financeSearchGeometry);
   await main.locator('[data-filter="inactive"]').click();
   await main.locator('[data-find-student]').fill('Busca anterior');
   await nav('Alunos').click();
@@ -247,6 +246,9 @@ try {
   const statusBox = await studentStatus.boundingBox();
   assert(statusBox && statusBox.y >= studentActionBox.y + studentActionBox.height);
   const studentSearch = main.locator('[data-find-student]');
+  const studentSearchBox = await studentSearch.boundingBox();
+  assert(studentSearchBox && Math.abs((studentSearchBox.y + studentSearchBox.height / 2) - (studentActionBox.y + studentActionBox.height / 2)) < 1);
+  assert(studentSearchBox.x + studentSearchBox.width <= studentActionBox.x);
   assert((await studentSearch.getAttribute('placeholder'))?.trim());
   assert.equal(await main.getByText('Buscar aluno', { exact: true }).first().isVisible(), false);
   const beforeStudentDraft = (await apiState()).revision;
