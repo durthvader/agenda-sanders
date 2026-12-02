@@ -285,11 +285,9 @@ export function renderAgenda(root, ctx) {
   root.innerHTML = `
     <div class="page-actions page-create-actions">
       <button type="button" class="btn subtle" data-fixed-schedule>Escala fixa</button>
-      <button type="button" class="icon-btn agenda-more" data-agenda-more popovertarget="agenda-action-panel"
-        aria-label="Mais ações da agenda" title="Mais ações da agenda"></button>
-      <div class="agenda-popover agenda-action-panel" id="agenda-action-panel" popover="auto">
-        <button class="btn" type="button" data-create-block>Bloquear horário</button>
-      </div>
+      <button type="button" class="icon-btn agenda-block-action" data-create-block aria-label="Bloquear horário" title="Bloquear horário">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18M10 13l4 4m0-4-4 4"/></svg>
+      </button>
       <button type="button" class="btn primary page-create" data-new-lesson>Nova aula</button>
     </div>
     <div class="agenda-layout">
@@ -381,10 +379,9 @@ export function renderAgenda(root, ctx) {
   }
   root.querySelectorAll('[data-free]').forEach(button => button.onclick = () => showCreate(undefined, button.dataset.free))
   root.querySelector('[data-create-block]').onclick = () => {
-    root.querySelector('#agenda-action-panel').hidePopover()
     const dialog = openBlock(ctx, { date })
     dialog.addEventListener('close', () => {
-      root.querySelector('[data-agenda-more]')?.focus({ preventScroll: true })
+      root.querySelector('[data-create-block]')?.focus({ preventScroll: true })
     }, { once: true })
   }
   root.querySelectorAll('[data-block]').forEach(button => {

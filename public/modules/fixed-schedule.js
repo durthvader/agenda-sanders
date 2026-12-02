@@ -7,6 +7,12 @@ let showEnded = false
 let expanded = false
 let ownsFullscreen = false
 
+function fullscreenIcon(value) {
+  return value
+    ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5"/></svg>'
+    : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>'
+}
+
 function fitCalendar() {
   const grid = document.querySelector('.fixed-week')
   const scroll = document.querySelector('.fixed-scroll')
@@ -31,8 +37,9 @@ function setExpanded(value, focus = false) {
   document.body.classList.toggle('fixed-expanded', value)
   const button = document.querySelector('[data-fixed-fullscreen]')
   if (button) {
-    button.innerHTML = value ? '<span class="fixed-action-long">Sair da tela cheia</span><span class="fixed-action-short">Sair</span>' : 'Tela cheia'
+    button.innerHTML = fullscreenIcon(value)
     button.setAttribute('aria-label', value ? 'Sair da tela cheia' : 'Tela cheia')
+    button.title = value ? 'Sair da tela cheia' : 'Tela cheia'
     button.setAttribute('aria-pressed', String(value))
     if (focus && !document.querySelector('dialog[open]')) button.focus({ preventScroll: true })
   }
@@ -221,7 +228,7 @@ export function renderFixedSchedule(root, ctx) {
   const pastSemester = selectedSemester < currentSemester
   const visible = entries.filter(entry => !entry.ended || pastSemester || showEnded)
   root.innerHTML = `
-    <div class="page-actions page-create-actions fixed-actions"><button class="btn subtle" type="button" data-back-agenda aria-label="Voltar à agenda"><span class="fixed-action-long">Voltar à agenda</span><span class="fixed-action-short">Agenda</span></button><button class="btn subtle" type="button" data-fixed-fullscreen aria-label="${expanded ? 'Sair da tela cheia' : 'Tela cheia'}" aria-pressed="${expanded}">${expanded ? '<span class="fixed-action-long">Sair da tela cheia</span><span class="fixed-action-short">Sair</span>' : 'Tela cheia'}</button><button class="btn primary" type="button" data-add-fixed>Nova aula fixa</button></div>
+    <div class="page-actions page-create-actions fixed-actions"><button class="btn subtle" type="button" data-back-agenda aria-label="Voltar à agenda">Agenda</button><button class="btn subtle" type="button" data-fixed-fullscreen aria-label="${expanded ? 'Sair da tela cheia' : 'Tela cheia'}" title="${expanded ? 'Sair da tela cheia' : 'Tela cheia'}" aria-pressed="${expanded}">${fullscreenIcon(expanded)}</button><button class="btn primary" type="button" data-add-fixed>Nova aula fixa</button></div>
     <section class="card fixed-intro">
       <label class="field">Semestre<select data-semester>${options.map(key => `<option value="${e(key)}" ${key === selectedSemester ? 'selected' : ''}>${e(semesterName(key))}</option>`).join('')}</select></label>
     </section>

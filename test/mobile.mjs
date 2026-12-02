@@ -173,7 +173,7 @@ try {
   const toolbar = main.locator('.agenda-calendar .agenda-toolbar');
   const createActions = main.locator('.page-actions.page-create-actions');
   const newLesson = createActions.getByRole('button', { name: 'Nova aula', exact: true });
-  const moreActions = createActions.locator('[data-agenda-more]');
+  const createBlock = createActions.getByRole('button', { name: 'Bloquear horário', exact: true });
   const monthGrid = main.locator('.agenda-month-grid');
   const monthDay = (date) => monthGrid.locator('[data-day="' + date + '"]');
   const monthDayCount = (date) => monthDay(date).locator('.agenda-month-count-number');
@@ -186,10 +186,14 @@ try {
     assert.equal(await main.locator('.agenda-week-strip').count(), 0);
   }
   const lessonActionBox = await newLesson.boundingBox();
-  const moreActionBox = await moreActions.boundingBox();
-  assert(lessonActionBox && moreActionBox);
-  assert.equal(await main.locator('.agenda-calendar :is([data-new-lesson], [data-agenda-more])').count(), 0);
-  assert(moreActionBox.x + moreActionBox.width <= lessonActionBox.x);
+  const blockActionBox = await createBlock.boundingBox();
+  const scaleActionBox = await createActions.locator('[data-fixed-schedule]').boundingBox();
+  const agendaActionsBox = await createActions.boundingBox();
+  assert(scaleActionBox && agendaActionsBox);
+  assert.equal(scaleActionBox.x, agendaActionsBox.x);
+  assert(lessonActionBox && blockActionBox);
+  assert.equal(await main.locator('.agenda-calendar :is([data-new-lesson], [data-create-block])').count(), 0);
+  assert(blockActionBox.x + blockActionBox.width <= lessonActionBox.x);
 
   assert.equal(await nav('Colégios').count(), 0);
   await settingsNav.click();
@@ -507,19 +511,14 @@ try {
   await datePicker.waitFor({ state: 'hidden' });
   assert.equal(await selectedDate(), past);
 
-  const createBlock = main.getByRole('button', { name: 'Bloquear horário', exact: true });
-  await moreActions.press('Enter');
-  await createBlock.waitFor();
   await createBlock.press('Enter');
   await dialog.getByRole('heading', { name: 'Bloquear horário', exact: true }).waitFor();
   assert.equal(await dialog.locator('[name="date"]').inputValue(), past);
   await dialog.getByRole('button', { name: 'Fechar', exact: true }).click();
-  await createBlock.waitFor({ state: 'hidden' });
-  assert.equal(await moreActions.evaluate(trigger => trigger === document.activeElement), true);
+  assert.equal(await createBlock.evaluate(trigger => trigger === document.activeElement), true);
 
   const weekday = new Date(today + 'T12:00:00Z').getUTCDay();
   const blockedDay = addDays(today, 8 - (weekday || 7));
-  await moreActions.click();
   await createBlock.click();
   await fill('date', blockedDay);
   await fill('start', '08:30');
@@ -1519,6 +1518,12 @@ try {
   await page.reload();
   await nav('Agenda').click();
   await main.locator('[data-fixed-schedule]').click();
+  const backToAgendaBox = await main.locator('[data-back-agenda]').boundingBox();
+  const fixedActionsBox = await main.locator('.fixed-actions').boundingBox();
+  assert(backToAgendaBox && fixedActionsBox);
+  assert.equal(backToAgendaBox.x, fixedActionsBox.x);
+  assert.equal(backToAgendaBox.width, scaleActionBox.width);
+  assert.equal(backToAgendaBox.height, scaleActionBox.height);
   assert.equal(await main.locator('.fixed-week').count(), 1);
   assert.equal(await main.locator('.fixed-day-heading').count(), 7);
   assert.equal(await main.locator('.fixed-slot').count(), 0);
