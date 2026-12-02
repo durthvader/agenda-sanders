@@ -397,10 +397,6 @@
   margin-bottom: .4rem;
 }
 
-.timezone-field {
-  max-width: 25rem;
-}
-
 .settings-row {
   display: grid;
   align-items: end;

@@ -2,6 +2,7 @@ const DAY_MS = 86_400_000
 const MINUTE_MS = 60_000
 const DURATION_STEP = 30
 const DEFAULT_LESSON_DURATION = 90
+const AGENDA_TIMEZONE = 'America/Fortaleza'
 const contactTypesAllowed = new Set(['pai', 'mae', 'avos', 'tios', 'outro'])
 const datePattern = /^(\d{4})-(\d{2})-(\d{2})$/
 const timePattern = /^([01]\d|2[0-3]):([0-5]\d)$/
@@ -133,7 +134,7 @@ function overlaps(firstStart, firstEnd, secondStart, secondEnd) {
 export function initialState() {
   return {
     settings: {
-      timezone: 'America/Fortaleza',
+      timezone: AGENDA_TIMEZONE,
       availability: [1, 2, 3, 4, 5].map(day => ({ day, start: '08:00', end: '18:00' })),
       tariffs: [],
       holidays: [],
@@ -525,8 +526,7 @@ function readHolidays(value) {
 }
 
 function saveSettings(state, data) {
-  const timezone = requiredText(data.timezone, 'o fuso horário', 100)
-  zoneFormatter(timezone)
+  const timezone = AGENDA_TIMEZONE
   const settings = {
     timezone,
     availability: readAvailability(data.availability),

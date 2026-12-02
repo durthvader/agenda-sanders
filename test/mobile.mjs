@@ -236,6 +236,10 @@ try {
 
   await page.locator('.mobile-actions [data-view="settings"]').click();
   await main.getByRole('heading', { name: 'Ajustes', exact: true }).waitFor();
+  assert.equal(await main.locator('[name="timezone"]').count(), 0);
+  await main.getByRole('button', { name: 'Salvar ajustes', exact: true }).click();
+  await page.getByText('Ajustes salvos.', { exact: true }).waitFor();
+  assert.equal((await apiState()).state.settings.timezone, 'America/Fortaleza');
   const backup = await context.request.get('/api/export');
   assert.equal(backup.status(), 200);
   assert.match(backup.headers()['content-disposition'], /attachment/);

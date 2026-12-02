@@ -317,26 +317,34 @@ test('pagamentos parciais respeitam o saldo e a data local do recebimento', () =
   assert.throws(() => run('payment.add', { ...payment, amountCents: 1 }), { status: 409 })
 })
 
-test('datas locais em transições de horário de verão mantêm as regras da agenda', () => {
+test('os ajustes sempre salvam Fortaleza, mesmo quando uma versão antiga envia outro fuso', () => {
   const { settings, state, create, run } = setup()
-  const [lesson] = create('2026-12-07', '10:30')
-  const block = run('block.save', { date: '2026-12-07', start: '11:30', end: '12:30' })
-  settings({ timezone: 'America/New_York' })
-  assert.equal(state.lessons.find(record => record.id === lesson.id).startsAt, '2026-12-07T15:30:00.000Z')
-  assert.equal(state.blocks.find(record => record.id === block.id).startsAt, '2026-12-07T16:30:00.000Z')
-  assert.throws(() => create('2026-03-08', '02:15'), { status: 400 })
+  const { availability, tariffs, holidays } = state.settings
+  assert.equal(run('settings.save', { availability, tariffs, holidays }).timezone, 'America/Fortaleza')
+  assert.equal(settings({ timezone: 'America/New_York' }).timezone, 'America/Fortaleza')
+  assert.equal(create('2026-03-08', '02:15')[0].startsAt, '2026-03-08T05:15:00.000Z')
   assert.throws(() => create('2026-02-30', '10:00'), { status: 400 })
-  const [repeatedHour] = create('2026-11-01', '01:30')
-  assert.equal(repeatedHour.startsAt, '2026-11-01T05:30:00.000Z')
-  assert.throws(() => run('block.save', { date: '2026-11-01', start: '01:45', end: '02:00' }), { status: 409 })
 })
 
-test('uma mudança de fuso que criaria conflito conserva as marcações originais', () => {
-  const { state, create, settings } = setup()
-  const [first] = create('2026-03-08', '01:30', { duration: 120 })
-  create('2026-03-08', '03:30')
-  assert.throws(() => settings({ timezone: 'America/New_York' }), { status: 409 })
+test('ao gravar os ajustes de uma cópia antiga, preserva os horários locais das aulas e dos bloqueios', () => {
+  const { settings, state, create, run } = setup()
+  state.settings.timezone = 'America/New_York'
+  const [lesson] = create('2026-12-07', '10:30')
+  const block = run('block.save', { date: '2026-12-07', start: '11:30', end: '12:30' })
+  assert.throws(() => create('2026-03-08', '02:15'), { status: 400 })
+  settings({})
   assert.equal(state.settings.timezone, 'America/Fortaleza')
-  assert.equal(state.lessons[0].startsAt, first.startsAt)
+  assert.equal(state.lessons.find(record => record.id === lesson.id).startsAt, '2026-12-07T13:30:00.000Z')
+  assert.equal(state.blocks.find(record => record.id === block.id).startsAt, '2026-12-07T14:30:00.000Z')
+})
+
+test('um conflito ao trazer os horários antigos para Fortaleza conserva as marcações originais', () => {
+  const { state, create, settings } = setup()
+  state.settings.timezone = 'America/New_York'
+  create('2026-11-01', '01:30', { duration: 120 })
+  create('2026-11-01', '02:30')
+  assert.throws(() => settings({}), { status: 409 })
+  assert.equal(state.settings.timezone, 'America/New_York')
+  assert.equal(state.lessons[0].startsAt, '2026-11-01T05:30:00.000Z')
   assert.equal(state.lessons[0].endsAt, state.lessons[1].startsAt)
 })

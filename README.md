@@ -25,7 +25,7 @@ Abra [a agenda local](http://127.0.0.1:8787/) e entre com a chave gerada na prim
 - Em **Cobranças**, acompanhe o saldo por aluno ou responsável, registre pagamentos até o valor em aberto e selecione as aulas para montar o **Relatório de aulas**. O PDF mostra o período da seleção, o tempo das aulas realizadas e os valores cobrados, recebidos e em aberto. Revise o relatório antes de compartilhar ou baixar. A data do recebimento segue o fuso da agenda.
 - Em **Indicadores**, as aulas entram pelo dia agendado e os pagamentos pelo dia do recebimento. O saldo mostra o que está em aberto hoje nas aulas do período. O ticket médio divide o valor cobrado pelas aulas realizadas pelo número dessas aulas. A taxa de cancelamento divide os cancelamentos pelo total de aulas com resultado registrado.
 
-Em **Ajustes**, o fuso começa em `America/Fortaleza`. Ao alterá-lo, os horários locais das aulas agendadas e dos bloqueios permanecem iguais e o sistema recalcula quando eles ocorrem. As aulas com resultado registrado preservam as datas e os horários gravados.
+A agenda usa o horário de Fortaleza (`America/Fortaleza`).
 
 O app calcula o valor proporcional à duração. Uma aula de 90 minutos a R$ 60 por hora custa R$ 90 antes dos ajustes. Cadastre as datas dos feriados que você quer usar. Se houver mais de um ajuste de preço aplicável, vale o maior percentual. As faixas de horário usam o início da aula. O preço, o ajuste aplicado e o contato financeiro ficam registrados por aula.
 

@@ -1,17 +1,6 @@
 import { e, errors } from "./ui.js";
 
 const days = ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"];
-const timezones = [
-  "America/Fortaleza",
-  "America/Sao_Paulo",
-  "America/Recife",
-  "America/Bahia",
-  "America/Belem",
-  "America/Manaus",
-  "America/Cuiaba",
-  "America/Rio_Branco",
-  "Europe/Lisbon",
-];
 
 function timeField(name, title, value, { end = false } = {}) {
   return `<label class="field">${title}
@@ -90,25 +79,11 @@ function fieldValue(row, name) {
   return row.querySelector('[data-key="' + name + '"], [name="' + name + '"]').value;
 }
 
-function timeValid(timezone) {
-  try {
-    new Intl.DateTimeFormat(undefined, { timeZone: timezone }).format(0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function endTime(row) {
   return row.querySelector("[data-midnight]").checked ? "24:00" : fieldValue(row, "end");
 }
 
 function collectSettings(form) {
-  const timezone = form.elements.timezone.value.trim();
-  if (!timezone || !timeValid(timezone)) {
-    throw new Error("Informe um fuso horário válido, como America/Fortaleza.");
-  }
-
   const availability = settingRows(form, "availability").map((row) => {
     const day = Number(fieldValue(row, "day"));
     const start = fieldValue(row, "start");
@@ -145,7 +120,7 @@ function collectSettings(form) {
     throw new Error("Cada data pode ter um feriado cadastrado.");
   }
 
-  return { timezone, availability, tariffs, holidays };
+  return { availability, tariffs, holidays };
 }
 
 function dataSection(key, title, instructions, markup, empty, action) {
@@ -159,16 +134,10 @@ function dataSection(key, title, instructions, markup, empty, action) {
 }
 
 export function renderSettings(root, ctx) {
-  const { timezone, availability, tariffs, holidays } = ctx.state.settings;
+  const { availability, tariffs, holidays } = ctx.state.settings;
   root.innerHTML = `
     <header class="page-head"><div><h1>Ajustes</h1><p class="muted">Defina os horários da agenda e os ajustes de preço.</p></div></header>
     <form class="stack settings-form">
-      <section class="card settings-card">
-        <label class="field timezone-field">Fuso horário da agenda
-          <input name="timezone" list="agenda-timezones" value="${e(timezone)}" spellcheck="false" required>
-        </label>
-        <datalist id="agenda-timezones">${timezones.map((zone) => `<option value="${zone}"></option>`).join("")}</datalist>
-      </section>
       ${dataSection(
         "availability",
         "Disponibilidade semanal",
