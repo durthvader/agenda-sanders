@@ -2,7 +2,7 @@ import { renderAgenda } from './modules/agenda.js';
 import { renderStudents } from './modules/students.js';
 import { financeNavCounts, renderLessons, renderBilling, renderReceipts, renderInsights } from './modules/operations.js';
 import { renderSettings } from './modules/settings.js';
-import { renderFixedSchedule } from './modules/fixed-schedule.js';
+import { leaveFixedFullscreen, renderFixedSchedule } from './modules/fixed-schedule.js';
 import { copyPhone, updatePhoneField } from './modules/phone-actions.js';
 import { dateLabel, e, errors, lessonEnded, localDateTime } from './modules/ui.js';
 
@@ -99,6 +99,7 @@ function dialog(title, html) {
 }
 
 function showLogin(focus = false) {
+  leaveFixedFullscreen();
   const wasOpen = !app.hidden;
   model = undefined;
   app.hidden = true;
@@ -185,6 +186,7 @@ async function write(action, data) {
 
 function render() {
   if (!model) return;
+  if (route.view !== 'fixed') leaveFixedFullscreen();
   const local = updateNav();
   const view = views[route.view];
   viewTitle.textContent = view.title;

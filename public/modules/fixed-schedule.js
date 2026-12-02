@@ -4,6 +4,80 @@ const days = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quint
 const shortDays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
 let selectedSemester
 let showEnded = false
+let expanded = false
+let ownsFullscreen = false
+
+function fitCalendar() {
+  const grid = document.querySelector('.fixed-week')
+  const scroll = document.querySelector('.fixed-scroll')
+  if (!grid || !scroll) return
+  const height = Number(grid.dataset.calendarHeight)
+  const hour = Number(grid.dataset.hourHeight)
+  let scale = 1
+  if (expanded && window.innerWidth <= 700) {
+    const heading = grid.querySelector('.fixed-day-heading')?.getBoundingClientRect().height || 0
+    const bottom = Math.max(16, parseFloat(getComputedStyle(document.querySelector('#view')).paddingBottom) + 4)
+    const space = window.innerHeight - scroll.getBoundingClientRect().top - heading - bottom
+    scale = Math.min(1, Math.max(20 / hour, space / height))
+  }
+  grid.style.setProperty('--fixed-height', `${height * scale}px`)
+  grid.style.setProperty('--fixed-hour', `${hour * scale}px`)
+  grid.querySelectorAll('[data-top-px]').forEach(element => { element.style.top = `${Number(element.dataset.topPx) * scale}px` })
+  grid.querySelectorAll('[data-height-px]').forEach(element => { element.style.height = `${Number(element.dataset.heightPx) * scale}px` })
+}
+
+function setExpanded(value, focus = false) {
+  expanded = value
+  document.body.classList.toggle('fixed-expanded', value)
+  const button = document.querySelector('[data-fixed-fullscreen]')
+  if (button) {
+    button.textContent = value ? 'Sair da tela cheia' : 'Tela cheia'
+    button.setAttribute('aria-pressed', String(value))
+    if (focus && !document.querySelector('dialog[open]')) button.focus({ preventScroll: true })
+  }
+  requestAnimationFrame(fitCalendar)
+}
+
+window.addEventListener('resize', fitCalendar)
+
+export function leaveFixedFullscreen({ focus = false } = {}) {
+  const exitNative = ownsFullscreen && document.fullscreenElement === document.documentElement
+  ownsFullscreen = false
+  setExpanded(false, focus)
+  if (exitNative && typeof document.exitFullscreen === 'function') {
+    document.exitFullscreen().catch(() => {})
+  }
+}
+
+async function toggleFixedFullscreen() {
+  if (expanded) return leaveFixedFullscreen({ focus: true })
+  setExpanded(true)
+  if (document.fullscreenElement || !document.fullscreenEnabled || typeof document.documentElement.requestFullscreen !== 'function') return
+  ownsFullscreen = true
+  try {
+    await document.documentElement.requestFullscreen()
+    if (!expanded) {
+      ownsFullscreen = false
+      if (document.fullscreenElement === document.documentElement) await document.exitFullscreen()
+    }
+  } catch {
+    ownsFullscreen = false
+  }
+}
+
+document.addEventListener('fullscreenchange', () => {
+  if (ownsFullscreen && document.fullscreenElement !== document.documentElement) {
+    ownsFullscreen = false
+    setExpanded(false, true)
+  }
+})
+
+document.addEventListener('keydown', event => {
+  if (!expanded || event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return
+  if (ownsFullscreen && document.fullscreenElement === document.documentElement) return
+  event.preventDefault()
+  leaveFixedFullscreen({ focus: true })
+})
 
 function semester(date) {
   return `${date.slice(0, 4)}-${Number(date.slice(5, 7)) <= 6 ? '1' : '2'}`
@@ -122,7 +196,7 @@ function weeklyCalendar(ctx, entries, active) {
   const hourHeight = 48
   const height = (end - start) / 60 * hourHeight
   const offset = value => (value - start) / 60 * hourHeight
-  return `<div class="fixed-scroll" tabindex="0" role="region" aria-label="Escala semanal, deslize para ver os dias">
+  return `<div class="fixed-scroll" tabindex="0" role="region" aria-label="Escala semanal">
     <div class="fixed-week" data-calendar-height="${height}" data-hour-height="${hourHeight}">
       <div class="fixed-corner">Hora</div>
       ${days.map((day, index) => `<div class="fixed-day-heading" data-grid-column="${index + 2}"><abbr title="${e(day)}">${e(shortDays[index])}</abbr></div>`).join('')}
@@ -142,7 +216,8 @@ function weeklyCalendar(ctx, entries, active) {
             const detail = ended ? 'Encerrado' : student?.active === false ? 'Aluno inativo' : !hasUpcoming ? 'Sem aulas vinculadas' : nextSegment ? 'Mudança futura' : location
             return `<button type="button" class="fixed-slot${ended ? ' is-ended' : ''}${to - from <= 30 ? ' is-short' : ''}" data-series="${e(series.id)}" aria-label="${e(label)}"
               data-top-px="${offset(from)}" data-height-px="${offset(to) - offset(from)}" data-left-percent="${100 * lane / lanes}" data-width-percent="${100 / lanes}">
-              ${to - from <= 30 ? `<span>${e(clock(from))} · ${e(student?.name || 'Aluno')}</span>` : `<strong>${e(clock(from))} – ${e(clock(to))}</strong><span>${e(student?.name || 'Aluno')}</span><small>${e(detail)}</small>`}</button>`
+              <span class="fixed-compact-name">${e(student?.name?.trim().split(/\s+/)[0] || 'Aluno')}</span>
+              ${to - from <= 30 ? `<span class="fixed-slot-detail">${e(clock(from))} · ${e(student?.name || 'Aluno')}</span>` : `<strong class="fixed-slot-detail">${e(clock(from))} – ${e(clock(to))}</strong><span class="fixed-slot-detail">${e(student?.name || 'Aluno')}</span><small class="fixed-slot-detail">${e(detail)}</small>`}</button>`
           }).join('')}
         </div>
         <div class="fixed-free" data-grid-column="${dayIndex + 2}"><span>Disponível</span>${free.length ? free.map(([from, to]) => `<small>${e(clock(from))} – ${e(clock(to))}</small>`).join('') : '<small>Sem faixa livre</small>'}</div>`
@@ -170,7 +245,7 @@ export function renderFixedSchedule(root, ctx) {
   const pastSemester = selectedSemester < currentSemester
   const visible = entries.filter(entry => !entry.ended || pastSemester || showEnded)
   root.innerHTML = `
-    <div class="page-actions page-create-actions"><button class="btn subtle" type="button" data-back-agenda>Voltar à agenda</button><button class="btn primary" type="button" data-add-fixed>Nova aula fixa</button></div>
+    <div class="page-actions page-create-actions fixed-actions"><button class="btn subtle" type="button" data-back-agenda>Voltar à agenda</button><button class="btn subtle" type="button" data-fixed-fullscreen aria-pressed="${expanded}">${expanded ? 'Sair da tela cheia' : 'Tela cheia'}</button><button class="btn primary" type="button" data-add-fixed>Nova aula fixa</button></div>
     <section class="card fixed-intro">
       <label class="field">Semestre<select data-semester>${options.map(key => `<option value="${e(key)}" ${key === selectedSemester ? 'selected' : ''}>${e(semesterName(key))}</option>`).join('')}</select></label>
     </section>
@@ -189,7 +264,9 @@ export function renderFixedSchedule(root, ctx) {
   root.querySelectorAll('[data-height-px]').forEach(element => { element.style.height = element.dataset.heightPx + 'px' })
   root.querySelectorAll('[data-left-percent]').forEach(element => { element.style.left = element.dataset.leftPercent + '%' })
   root.querySelectorAll('[data-width-percent]').forEach(element => { element.style.width = element.dataset.widthPercent + '%' })
+  requestAnimationFrame(fitCalendar)
   root.querySelector('[data-back-agenda]').onclick = () => ctx.navigate('agenda')
+  root.querySelector('[data-fixed-fullscreen]').onclick = toggleFixedFullscreen
   root.querySelector('[data-add-fixed]').onclick = () => ctx.navigate('agenda', { newFixed: '1' })
   root.querySelector('[data-semester]').onchange = event => { selectedSemester = event.target.value; ctx.redraw() }
   root.querySelector('[data-show-ended]')?.addEventListener('change', event => { showEnded = event.target.checked; ctx.redraw() })

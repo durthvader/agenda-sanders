@@ -1527,6 +1527,39 @@ try {
   assert.equal(timelineGeometry.height, 48);
   assert.equal(timelineGeometry.top, timelineGeometry.expectedTop);
   assert.equal(await main.locator('.fixed-scroll').evaluate(element => element.scrollWidth > element.clientWidth), true);
+  // A alternativa sem Fullscreen API mantém a escala utilizável no iPhone.
+  await page.evaluate(() => {
+    window.previousFullscreenDescriptor = Object.getOwnPropertyDescriptor(document.documentElement, 'requestFullscreen');
+    Object.defineProperty(document.documentElement, 'requestFullscreen', { configurable: true, value: undefined });
+  });
+  await main.getByRole('button', { name: 'Tela cheia', exact: true }).click();
+  assert.equal(await page.locator('body').evaluate(element => element.classList.contains('fixed-expanded')), true);
+  assert.equal(await page.locator('.sidebar').isVisible(), false);
+  await main.locator('[data-semester]').selectOption(semesterKey);
+  assert.equal(await main.getByRole('button', { name: 'Sair da tela cheia', exact: true }).getAttribute('aria-pressed'), 'true');
+  const compactWeek = await main.locator('.fixed-week').evaluate(element => {
+    const box = element.getBoundingClientRect();
+    const headings = [...element.querySelectorAll('.fixed-day-heading')].map(day => day.getBoundingClientRect());
+    return { left: box.left, right: box.right, bottom: box.bottom, width: innerWidth, height: innerHeight,
+      headingsVisible: headings.filter(day => day.left >= 0 && day.right <= innerWidth).length };
+  });
+  assert.equal(compactWeek.headingsVisible, 7);
+  assert.ok(compactWeek.left >= 0 && compactWeek.right <= compactWeek.width);
+  assert.ok(compactWeek.bottom <= compactWeek.height);
+  assert.equal(await fixedSlot.locator('.fixed-compact-name').isVisible(), true);
+  await fixedSlot.click();
+  await page.getByRole('dialog', { name: fixedStudent.name, exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog', { name: fixedStudent.name, exact: true }).waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('body').evaluate(element => element.classList.contains('fixed-expanded')), true);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('body').evaluate(element => element.classList.contains('fixed-expanded')), false);
+  assert.equal(await main.getByRole('button', { name: 'Tela cheia', exact: true }).evaluate(element => element === document.activeElement), true);
+  await page.evaluate(() => {
+    if (window.previousFullscreenDescriptor) Object.defineProperty(document.documentElement, 'requestFullscreen', window.previousFullscreenDescriptor);
+    else delete document.documentElement.requestFullscreen;
+    delete window.previousFullscreenDescriptor;
+  });
   await fixedSlot.click();
   await page.getByRole('dialog', { name: fixedStudent.name, exact: true }).locator('[data-edit]').click();
   const fixedEditor = page.getByRole('dialog', { name: 'Editar horário fixo', exact: true });
