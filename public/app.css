@@ -163,8 +163,9 @@ th { color: var(--muted); }
 }
 .phone-number:hover { color: var(--accent-dark); }
 .phone-field { display: flex; gap: .45rem; align-items: center; }
+.phone-field [data-phone-field-actions] { flex: none; }
 .phone-field [data-phone-field-actions]:empty { display: none; }
-.phone-field .phone-number { min-height: 2.7rem; padding-inline: .32rem; font-size: .82rem; }
+.phone-field .phone-number { min-height: 2.7rem; padding-inline: .32rem; font-size: .82rem; white-space: nowrap; }
 .phone-actions {
   width: max-content; min-width: 10rem; max-width: calc(100vw - 1.5rem);
   padding: .3rem; border: 1px solid var(--control-line); border-radius: .65rem;

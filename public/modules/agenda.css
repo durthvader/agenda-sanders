@@ -799,6 +799,10 @@
   margin: 0 0 0.55rem;
 }
 
+.student-form-section > .field-grid { align-items: end; }
+.student-form .student-fixed-field { align-self: end; min-height: 2.7rem; align-content: center; }
+.student-form .student-fixed-field > label.checkbox-label { display: inline-flex; }
+
 .student-payer-group {
   min-width: 0;
   border: 0;
@@ -810,11 +814,6 @@
   padding: 0;
   font-size: 0.9rem;
   font-weight: 700;
-}
-
-.student-payer-hint {
-  margin: 0.2rem 0 0.35rem;
-  font-size: 0.85rem;
 }
 
 .student-payer-option {
@@ -891,6 +890,15 @@
 
 .student-contact-disclosure .field-grid {
   margin: 0.75rem 0;
+}
+
+@media (max-width: 540px) {
+  .student-contact-disclosure .field-grid > .field { grid-column: 1 / -1; }
+}
+
+@media (max-width: 380px) {
+  .student-contact-disclosure .phone-field { flex-wrap: wrap; gap: .1rem .45rem; }
+  .student-contact-disclosure .phone-field input { flex: 1 0 100%; }
 }
 
 .student-history-list li > div {

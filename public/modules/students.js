@@ -203,7 +203,6 @@ function contactTypeOptions(current = '') {
 function contactFields(contacts, financialId) {
   return `<fieldset class="student-payer-group">
       <legend>Responsável financeiro</legend>
-      <p class="muted student-payer-hint">O PDF das próximas aulas sai no nome da pessoa marcada.</p>
       <label class="student-payer-option">
         <input type="radio" name="financialContactId" value="" ${financialId ? '' : 'checked'}> O próprio aluno
       </label>
@@ -234,13 +233,12 @@ function openStudent(ctx, student = {}) {
     <form class="stack student-form">
       <div class="field-grid">
         <label class="field wide">Nome do aluno<input name="name" maxlength="120" value="${e(student.name || '')}" required autocomplete="off"></label>
-        ${phoneField('Telefone', 'phone', student.phone)}
+        ${phoneField('Telefone', 'phone', student.phone, true)}
         <label class="field">Situação<select name="active">
           <option value="true" ${student.active !== false ? 'selected' : ''}>Ativo</option>
           <option value="false" ${student.active === false ? 'selected' : ''}>Inativo</option>
         </select></label>
-        <div class="field wide"><label class="checkbox-label"><input type="checkbox" name="isFixed" ${student.isFixed ? 'checked' : ''}> Aluno fixo</label>
-          <small class="muted">O horário aparece na escala depois de criar uma aula fixa na agenda.</small></div>
+        <div class="field student-fixed-field"><label class="checkbox-label"><input type="checkbox" name="isFixed" ${student.isFixed ? 'checked' : ''}> Aluno fixo</label></div>
         <label class="field wide">Endereço<input name="address" maxlength="400" value="${e(student.address || '')}" autocomplete="off"></label>
         <div class="field wide">
           <label for="student-school">Colégio</label>
@@ -259,7 +257,6 @@ function openStudent(ctx, student = {}) {
       </section>
       <section class="student-form-section">
         <h3>Contatos</h3>
-        <p class="muted student-payer-hint">Salve o aluno para gravar os contatos desta ficha.</p>
         <div data-contact-fields></div>
         ${student.id ? `<label class="student-payer-option" data-update-lessons-option hidden>
           <input type="checkbox" name="updateUnbilledLessons">
