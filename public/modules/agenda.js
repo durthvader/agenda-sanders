@@ -1,12 +1,14 @@
 import { e, brl, dateLabel, addDays, connectSubjectField, defaultLessonDuration, durationInputRules,
-  errors, isLessonDuration, moneyInput, subjectField, valueCents } from './ui.js'
+  errors, isLessonDuration, lessonEnded, moneyInput, monthRange, subjectField, validDate, valueCents, weekdayDateTime } from './ui.js'
 import { openLessonResolution } from './operations.js'
+import { scheduleConflict } from './schedule-conflict.js'
 
 let selectedDate
-let view = 'week'
 
 const shortDate = { day: 'numeric', month: 'short' }
 const longDate = { weekday: 'long', day: 'numeric', month: 'long' }
+const monthAndYear = { month: 'long', year: 'numeric' }
+const dayKeyOffsets = new Map([['ArrowLeft', -1], ['ArrowRight', 1], ['ArrowUp', -7], ['ArrowDown', 7]])
 const statusLabels = {
   scheduled: 'Marcada',
   completed: 'Realizada',
@@ -15,18 +17,17 @@ const statusLabels = {
   rescheduled: 'Remarcada'
 }
 
-function validDate(value) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return false
-  const date = new Date(value + 'T12:00:00Z')
-  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
-}
-
 function dayIndex(date) {
   return new Date(date + 'T12:00:00Z').getUTCDay()
 }
 
-function startOfWeek(date) {
-  return addDays(date, -((dayIndex(date) + 6) % 7))
+function shiftMonth(date, amount) {
+  const next = new Date(date.slice(0, 7) + '-01T12:00:00Z')
+  next.setUTCMonth(next.getUTCMonth() + amount)
+  const range = monthRange(next.toISOString().slice(0, 7))
+  if (!range) return date
+  const day = Math.min(Number(date.slice(-2)), Number(range.end.slice(-2)))
+  return range.start.slice(0, 8) + String(day).padStart(2, '0')
 }
 
 function minutes(hhmm) {
@@ -45,12 +46,7 @@ function compareLessons(a, b) {
 }
 
 function isUpcoming(lesson, ctx) {
-  if (lesson.status !== 'scheduled') return false
-  if (lesson.endsAt) return Date.parse(lesson.endsAt) > Date.now()
-  return (
-    lesson.date > ctx.today ||
-    (lesson.date === ctx.today && minutes(lesson.time) + lesson.duration > minutes(ctx.localTime))
-  )
+  return lesson.status === 'scheduled' && !lessonEnded(lesson, ctx)
 }
 
 function lessonInterval(lesson) {
@@ -64,10 +60,23 @@ function busyIntervals(day, state, ignoreId) {
   const lessons = state.lessons.filter(lesson =>
     offsets.has(lesson.date) && lesson.id !== ignoreId && lesson.status === 'scheduled')
   const blocks = state.blocks.filter(block => offsets.has(block.date))
+  const interval = (item, kind, [start, end]) => {
+    const offset = offsets.get(item.date)
+    return { item, kind, from: start + offset, to: end + offset, end }
+  }
   return [
-    ...lessons.map(lesson => lessonInterval(lesson).map(point => point + offsets.get(lesson.date))),
-    ...blocks.map(block => [minutes(block.start), minutes(block.end)].map(point => point + offsets.get(block.date)))
-  ].sort((a, b) => a[0] - b[0])
+    ...lessons.map(lesson => interval(lesson, 'lesson', lessonInterval(lesson))),
+    ...blocks.map(block => interval(block, 'block', [minutes(block.start), minutes(block.end)]))
+  ].sort((a, b) => a.from - b.from)
+}
+
+function busyDescription({ item, kind, end }, state) {
+  return scheduleConflict({
+    kind, date: item.date, start: item.time || item.start, end: clock(end % 1440),
+    endDate: end >= 1440 ? addDays(item.date, 1) : item.date,
+    studentName: state.students.find(student => student.id === item.studentId)?.name,
+    blockReason: item.reason
+  })
 }
 
 function freeIntervals(date, ctx) {
@@ -79,7 +88,7 @@ function freeIntervals(date, ctx) {
   for (const period of periods) {
     let cursor = Math.max(minutes(period.start), current)
     const end = minutes(period.end)
-    for (const [busyStart, busyEnd] of busy) {
+    for (const { from: busyStart, to: busyEnd } of busy) {
       if (busyEnd <= cursor) continue
       if (busyStart >= end) break
       if (busyStart > cursor) ranges.push([cursor, busyStart])
@@ -94,15 +103,21 @@ function mapsLink(address) {
   return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(address)
 }
 
+const mapPin = '<i class="glyph agenda-map-pin" aria-hidden="true"></i>'
+
 function statusBadge(lesson, ctx) {
   const pending = lesson.status === 'scheduled' && !isUpcoming(lesson, ctx)
   const css = pending ? 'is-pending' : 'is-' + lesson.status
   return `<span class="badge agenda-status ${e(css)}">${pending ? 'Pendente' : statusLabels[lesson.status]}</span>`
 }
 
+function inDaySchedule(lesson) {
+  return lesson.status === 'scheduled' || lesson.status === 'completed'
+}
+
 function appearsOnDate(lesson, date) {
   if (lesson.date === date) return true
-  return ['scheduled', 'completed'].includes(lesson.status) &&
+  return inDaySchedule(lesson) &&
     lesson.date === addDays(date, -1) && lessonInterval(lesson)[1] > 1440
 }
 
@@ -123,47 +138,124 @@ function lessonRow(lesson, ctx, date) {
       </div>
       <div class="agenda-event-actions">
         ${statusBadge(lesson, ctx)}
-        ${lesson.address && lesson.location !== 'online' ? `<a class="agenda-map" href="${e(mapsLink(lesson.address))}" target="_blank" rel="noopener noreferrer">Abrir mapa</a>` : ''}
+        ${inDaySchedule(lesson) && lesson.address && lesson.location !== 'online' ? `<a class="agenda-map" href="${e(mapsLink(lesson.address))}"
+          target="_blank" rel="noopener noreferrer" aria-label="Ver no mapa" title="Ver no mapa">${mapPin}</a>` : ''}
       </div>
     </li>`
 }
 
+function isAllDayBlock(block) {
+  return block.start === '00:00' && block.end === '24:00'
+}
+
 function blockRow(block) {
+  const allDay = isAllDayBlock(block)
   return `
-    <li class="agenda-event agenda-block">
-      <div class="agenda-event-time"><strong>${e(block.start)}</strong><span>${e(block.end)}</span></div>
+    <li class="agenda-event agenda-block${allDay ? ' agenda-block-all-day' : ''}">
+      ${allDay ? '' : `<div class="agenda-event-time"><strong>${e(block.start)}</strong><span>${e(block.end === '24:00' ? '00:00' : block.end)}</span></div>`}
       <div class="agenda-event-main">
-        <button type="button" class="agenda-text-btn" data-block="${e(block.id)}">${e(block.reason || 'Horário bloqueado')}</button>
+        <button type="button" class="agenda-text-btn" data-block="${e(block.id)}">${e(block.reason || (allDay ? 'Dia bloqueado' : 'Horário bloqueado'))}</button>
       </div>
-      <div class="agenda-event-actions"><span class="badge agenda-status">Bloqueio</span></div>
+      <div class="agenda-event-actions"><span class="badge agenda-status">${allDay ? 'Dia todo' : 'Bloqueio'}</span></div>
     </li>`
 }
 
 function eventList(date, ctx) {
   const lessons = ctx.state.lessons.filter(lesson => appearsOnDate(lesson, date))
+  const history = lessons.filter(lesson => !inDaySchedule(lesson)).sort(compareLessons)
   const blocks = ctx.state.blocks.filter(block => block.date === date)
   const rows = [
-    ...lessons.map(lesson => [lesson.date === date ? lesson.time : '00:00', lessonRow(lesson, ctx, date)]),
+    ...lessons.filter(inDaySchedule).map(lesson => [lesson.date === date ? lesson.time : '00:00', lessonRow(lesson, ctx, date)]),
     ...blocks.map(block => [block.start, blockRow(block)])
   ].sort((a, b) => a[0].localeCompare(b[0]))
-  return rows.length
+  const schedule = rows.length
     ? `<ul class="agenda-events">${rows.map(([, html]) => html).join('')}</ul>`
     : '<p class="empty agenda-day-empty">Nenhuma aula ou bloqueio para este dia.</p>'
+  return schedule + (history.length ? `
+    <details class="agenda-day-history" data-day-history>
+      <summary>Histórico do dia (${history.length})</summary>
+      <ul class="agenda-events">${history.map(lesson => lessonRow(lesson, ctx, date)).join('')}</ul>
+    </details>` : '')
 }
 
-function weekStrip(date, ctx) {
-  const start = startOfWeek(date)
-  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i))
-  const lessons = ctx.state.lessons.filter(lesson => lesson.status === 'scheduled' || lesson.status === 'completed')
-  return `<div class="agenda-week-strip">${days.map(day => {
-    const count = lessons.filter(lesson => appearsOnDate(lesson, day)).length
-    const wording = count === 1 ? '1 aula' : `${count} aulas`
-    return `<button type="button" class="agenda-day" data-day="${day}" aria-pressed="${day === date}" title="${wording}" aria-label="${e(dateLabel(day, longDate))}, ${wording}${day === ctx.today ? ', hoje' : ''}">
-      <span>${e(dateLabel(day, { weekday: 'short' }).replace('.', ''))}</span>
-      <strong>${Number(day.slice(-2))}</strong>
-      <small class="agenda-week-count" aria-hidden="true">${count || ''}</small>
-    </button>`
-  }).join('')}</div>`
+function lessonCountsByDate(lessons) {
+  const counts = new Map()
+  const countLesson = day => counts.set(day, (counts.get(day) ?? 0) + 1)
+  for (const lesson of lessons) {
+    if (!inDaySchedule(lesson)) continue
+    countLesson(lesson.date)
+    if (lessonInterval(lesson)[1] > 1440) countLesson(addDays(lesson.date, 1))
+  }
+  return counts
+}
+
+const blockedDayMark = '<span class="agenda-day-blocked-mark" aria-hidden="true"></span>'
+
+function monthGrid(date, today, counts, blockedDays) {
+  const { start, end } = monthRange(date.slice(0, 7))
+  const offset = (dayIndex(start) + 6) % 7
+  const length = Math.ceil((offset + Number(end.slice(-2))) / 7) * 7
+  const weekdays = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom']
+  const dates = Array.from({ length }, (_, index) => addDays(start, index - offset))
+  return `<div class="agenda-month-grid" role="group" aria-label="Dias do mês" aria-description="Use as setas para navegar pelas datas.">
+    ${weekdays.map(weekday => `<div class="agenda-month-weekday" aria-hidden="true">${weekday}</div>`).join('')}
+    ${dates.map(day => {
+      if (!validDate(day)) return '<div aria-hidden="true"></div>'
+      const count = counts.get(day) ?? 0
+      const countLabel = count === 1 ? 'aula' : 'aulas'
+      const blocked = blockedDays.has(day)
+      const selected = day === date
+      const isToday = day === today
+      const outside = day < start || day > end
+      const wording = `${count} ${countLabel}`
+      const status = blocked ? (count ? wording + ', dia todo bloqueado' : 'dia todo bloqueado') : wording
+      const label = `${dateLabel(day, longDate)}, ${status}`
+      return `<button type="button" class="agenda-month-day${selected ? ' is-selected' : ''}${isToday ? ' is-today' : ''}${outside ? ' is-outside' : ''}${blocked ? ' is-blocked' : ''}"
+        data-day="${day}" tabindex="${selected ? 0 : -1}" aria-pressed="${selected}" ${isToday ? 'aria-current="date"' : ''} ${blocked ? 'title="Dia todo bloqueado"' : ''} aria-label="${e(label)}">
+        <span class="agenda-month-number">${Number(day.slice(-2))}</span>
+        ${blocked ? blockedDayMark : count ? `<span class="agenda-month-count" aria-hidden="true"><span class="agenda-month-count-number">${count}</span><span class="agenda-month-count-label">${countLabel}</span></span>` : ''}
+      </button>`
+    }).join('')}
+  </div>`
+}
+
+function connectMonthPicker(panel, date, today, chooseDate) {
+  const activeMonth = date.slice(0, 7)
+  const months = panel.querySelector('.agenda-month-options')
+  const yearLabel = panel.querySelector('[data-jump-year-label]')
+  const previousYear = panel.querySelector('[data-jump-year="-1"]')
+  const nextYear = panel.querySelector('[data-jump-year="1"]')
+  let year = Number(date.slice(0, 4))
+
+  const drawMonths = () => {
+    yearLabel.textContent = year
+    previousYear.disabled = year === 1
+    nextYear.disabled = year === 9999
+    months.innerHTML = Array.from({ length: 12 }, (_, index) => {
+      const month = `${String(year).padStart(4, '0')}-${String(index + 1).padStart(2, '0')}`
+      const start = month + '-01'
+      const selected = month === activeMonth
+      return `<button class="btn${selected ? ' subtle' : ''}" type="button" data-jump-month="${month}"
+        aria-pressed="${selected}" aria-label="${e(dateLabel(start, monthAndYear))}"${selected ? ' autofocus' : ''}>
+        ${e(dateLabel(start, { month: 'short' }).replace('.', ''))}</button>`
+    }).join('')
+  }
+
+  panel.onbeforetoggle = event => {
+    if (event.newState !== 'open') return
+    year = Number(date.slice(0, 4))
+    drawMonths()
+  }
+  previousYear.onclick = () => { year -= 1; drawMonths() }
+  nextYear.onclick = () => { year += 1; drawMonths() }
+  months.onclick = event => {
+    const button = event.target.closest('[data-jump-month]')
+    if (!button) return
+    const month = button.dataset.jumpMonth
+    const day = month === activeMonth ? date : today.startsWith(month) ? today : month + '-01'
+    panel.hidePopover()
+    chooseDate(day, '[data-date-trigger]')
+  }
 }
 
 function upcomingList(ctx) {
@@ -181,42 +273,47 @@ export function renderAgenda(root, ctx) {
   selectedDate ||= ctx.today
   const date = selectedDate
   const ranges = freeIntervals(date, ctx)
-  const start = startOfWeek(date)
+  const monthTitle = dateLabel(date, monthAndYear).replace(/^./, letter => letter.toUpperCase())
+  const compactMonthTitle = dateLabel(date, { month: 'short', year: 'numeric' }).replace(/^./, letter => letter.toUpperCase())
+  const counts = lessonCountsByDate(ctx.state.lessons)
+  const blockedDays = new Set(ctx.state.blocks.filter(isAllDayBlock).map(block => block.date))
   const canSchedule = ctx.state.students.some(student => student.active)
+  const dayHeading = date === ctx.today
+    ? `Hoje, ${dateLabel(date, { day: 'numeric', month: 'long' })}`
+    : dateLabel(date, longDate)
   root.innerHTML = `
-    <header class="page-head">
-      <div><h1>Agenda</h1><p class="muted">Organize as aulas e veja os horários livres.</p></div>
-      <div class="actions agenda-head-actions">
-        <button type="button" class="btn subtle" data-create-block>Bloquear horário</button>
-        <button type="button" class="btn primary" data-new-lesson>Nova aula</button>
+    <div class="page-actions page-create-actions">
+      <button type="button" class="icon-btn agenda-more" data-agenda-more popovertarget="agenda-action-panel"
+        aria-label="Mais ações da agenda" title="Mais ações da agenda"></button>
+      <div class="agenda-popover agenda-action-panel" id="agenda-action-panel" popover="auto">
+        <button class="btn" type="button" data-create-block>Bloquear horário</button>
       </div>
-    </header>
+      <button type="button" class="btn primary page-create" data-new-lesson>Nova aula</button>
+    </div>
     <div class="agenda-layout">
       <section class="card agenda-calendar" aria-label="Calendário">
-        <div class="agenda-cal-header">
-          <div class="agenda-cal-date">
-            <h2>${e(dateLabel(date, { month: 'long', year: 'numeric' }))}</h2>
-            <span>${view === 'week' ? `${e(dateLabel(start, shortDate))} a ${e(dateLabel(addDays(start, 6), shortDate))}` : e(dateLabel(date, longDate))}</span>
+        <div class="agenda-toolbar">
+          <button class="agenda-date-trigger" type="button" data-date-trigger popovertarget="agenda-jump-panel"
+            aria-label="${e(monthTitle + ' · Escolher mês e ano')}">
+            <span class="agenda-date-full">${e(monthTitle)}</span><span class="agenda-date-compact">${e(compactMonthTitle)}</span>
+          </button>
+          <div class="agenda-popover agenda-month-picker" id="agenda-jump-panel" popover="auto" role="group" aria-label="Escolher mês e ano">
+            <div class="agenda-nav agenda-year-nav">
+              <button class="icon-btn agenda-arrow" type="button" data-jump-year="-1" aria-label="Ano anterior"></button>
+              <strong data-jump-year-label aria-live="polite"></strong>
+              <button class="icon-btn agenda-arrow" type="button" data-jump-year="1" aria-label="Próximo ano"></button>
+            </div>
+            <div class="agenda-month-options"></div>
           </div>
           <div class="agenda-nav">
-            <button type="button" class="icon-btn agenda-arrow" data-shift="-1" aria-label="${view === 'week' ? 'Semana anterior' : 'Dia anterior'}">&lsaquo;</button>
-            <button type="button" class="btn subtle agenda-today" data-today>Hoje</button>
-            <button type="button" class="icon-btn agenda-arrow" data-shift="1" aria-label="${view === 'week' ? 'Próxima semana' : 'Próximo dia'}">&rsaquo;</button>
+            <button type="button" class="icon-btn agenda-arrow" data-shift="-1" aria-label="Mês anterior"></button>
+            <button type="button" class="btn agenda-today" data-today>Hoje</button>
+            <button type="button" class="icon-btn agenda-arrow" data-shift="1" aria-label="Próximo mês"></button>
           </div>
         </div>
-        <div class="agenda-cal-controls">
-          <label class="agenda-date-picker"><span>Ir para data</span><input type="date" data-jump value="${e(date)}" aria-label="Ir para data"></label>
-          <div class="agenda-segment" aria-label="Visualização da agenda">
-            <button data-mode="day" type="button" aria-pressed="${view === 'day'}">Dia</button>
-            <button data-mode="week" type="button" aria-pressed="${view === 'week'}">Semana</button>
-          </div>
-        </div>
-        ${view === 'week' ? weekStrip(date, ctx) : ''}
+        ${monthGrid(date, ctx.today, counts, blockedDays)}
         <div class="agenda-day-panel">
-          <div class="agenda-day-heading">
-            <div><h3>${e(dateLabel(date, longDate))}</h3>${date === ctx.today ? '<span class="badge">Hoje</span>' : ''}</div>
-            <button type="button" class="btn subtle agenda-day-add" data-new-lesson>Adicionar aula</button>
-          </div>
+          <h2 class="agenda-day-heading"><time datetime="${e(date)}">${e(dayHeading)}</time></h2>
           ${eventList(date, ctx)}
         </div>
       </section>
@@ -236,22 +333,31 @@ export function renderAgenda(root, ctx) {
       </aside>
     </div>`
 
-  const chooseDate = day => {
+  const chooseDate = (day, control) => {
+    if (!validDate(day)) return
     selectedDate = day
     if (ctx.params?.date) delete ctx.params.date
     renderAgenda(root, ctx)
+    root.querySelector(control)?.focus({ preventScroll: true })
   }
-  root.querySelectorAll('[data-day]').forEach(button => button.onclick = () => chooseDate(button.dataset.day))
+  const selectDay = day => chooseDate(day, `[data-day="${day}"]`)
+  root.querySelectorAll('[data-day]').forEach(button => {
+    button.onclick = () => selectDay(button.dataset.day)
+    button.onkeydown = event => {
+      const offset = dayKeyOffsets.get(event.key)
+      if (!offset || event.altKey || event.ctrlKey || event.metaKey) return
+      event.preventDefault()
+      selectDay(addDays(button.dataset.day, offset))
+    }
+  })
   root.querySelectorAll('[data-shift]').forEach(button => {
-    button.onclick = () => chooseDate(addDays(date, Number(button.dataset.shift) * (view === 'week' ? 7 : 1)))
+    const amount = Number(button.dataset.shift)
+    button.onclick = () => {
+      chooseDate(shiftMonth(date, amount), `[data-shift="${amount}"]`)
+    }
   })
-  root.querySelector('[data-today]').onclick = () => chooseDate(ctx.today)
-  root.querySelector('[data-jump]').onchange = event => {
-    if (validDate(event.target.value)) chooseDate(event.target.value)
-  }
-  root.querySelectorAll('[data-mode]').forEach(button => {
-    button.onclick = () => { view = button.dataset.mode; renderAgenda(root, ctx) }
-  })
+  root.querySelector('[data-today]').onclick = () => chooseDate(ctx.today, '[data-today]')
+  connectMonthPicker(root.querySelector('#agenda-jump-panel'), date, ctx.today, chooseDate)
   const showCreate = (studentId, time) => {
     if (!canSchedule) {
       const dialog = ctx.dialog('Cadastre um aluno', '<p>Você precisa de um aluno ativo para marcar uma aula.</p><div class="actions"><button type="button" class="btn primary" data-students>Ir para Alunos</button></div>')
@@ -263,9 +369,15 @@ export function renderAgenda(root, ctx) {
     }
     openLesson(ctx, { date, studentId, time })
   }
-  root.querySelectorAll('[data-new-lesson]').forEach(button => button.onclick = () => showCreate())
+  root.querySelector('[data-new-lesson]').onclick = () => showCreate()
   root.querySelectorAll('[data-free]').forEach(button => button.onclick = () => showCreate(undefined, button.dataset.free))
-  root.querySelector('[data-create-block]').onclick = () => openBlock(ctx, { date })
+  root.querySelector('[data-create-block]').onclick = () => {
+    root.querySelector('#agenda-action-panel').hidePopover()
+    const dialog = openBlock(ctx, { date })
+    dialog.addEventListener('close', () => {
+      root.querySelector('[data-agenda-more]')?.focus({ preventScroll: true })
+    }, { once: true })
+  }
   root.querySelectorAll('[data-block]').forEach(button => {
     button.onclick = () => openBlock(ctx, ctx.state.blocks.find(block => block.id === button.dataset.block))
   })
@@ -282,23 +394,26 @@ export function renderAgenda(root, ctx) {
 function showLesson(ctx, lesson) {
   const student = ctx.state.students.find(item => item.id === lesson.studentId)
   const location = lesson.location === 'online' ? 'Aula online' : lesson.address || 'Aula presencial'
+  const address = lesson.address && lesson.location !== 'online' ? `<a class="agenda-address" href="${e(mapsLink(lesson.address))}"
+    target="_blank" rel="noopener noreferrer" title="Ver no mapa">${mapPin}<span>${e(location)}</span></a>` : e(location)
   const edit = isUpcoming(lesson, ctx)
   const pending = lesson.status === 'scheduled' && !edit
   const action = edit
     ? '<button type="button" class="btn primary" data-edit>Editar aula</button><button type="button" class="btn subtle" data-change>Cancelar ou remarcar</button>'
     : pending
-      ? '<button type="button" class="btn primary" data-confirm>Ir para Pendências</button>'
+      ? '<button type="button" class="btn primary" data-confirm>A confirmar</button>'
       : '<button type="button" class="btn primary" data-change>Editar resultado</button>'
   const dialog = ctx.dialog(student?.name || 'Aula', `
     <div class="agenda-lesson-detail">
       ${statusBadge(lesson, ctx)}
-      <div><strong>${e(lesson.subject || 'Matéria a definir')}</strong><p>${e(dateLabel(lesson.date, longDate))} às ${e(lesson.time)} · ${e(lesson.duration)} min</p></div>
-      <div><span>Local</span><p>${e(location)}</p></div>
+      <div><strong>${e(lesson.subject || 'Matéria a definir')}</strong>
+        <p><time datetime="${e(lesson.date + 'T' + lesson.time)}">${e(weekdayDateTime(lesson.date, lesson.time))}</time> · ${e(lesson.duration)}&nbsp;min</p>
+      </div>
+      <div><span>Local</span><p>${address}</p></div>
       <div><span>${lesson.chargeCents == null ? 'Valor previsto' : 'Valor da aula'}</span><p>${e(brl(lesson.chargeCents ?? lesson.estimateCents))}</p></div>
       ${lesson.actualDuration != null && lesson.actualDuration !== lesson.duration ? `<div><span>Duração real</span><p>${e(lesson.actualDuration)} min</p></div>` : ''}
       ${lesson.tariffName ? `<div><span>Ajuste de preço</span><p>${e(lesson.tariffName)} (${lesson.adjustmentPercent > 0 ? '+' : ''}${e(lesson.adjustmentPercent)}%)</p></div>` : ''}
       ${lesson.reason ? `<div><span>Motivo</span><p>${e(lesson.reason)}</p></div>` : ''}
-      ${lesson.address && lesson.location !== 'online' ? `<a href="${e(mapsLink(lesson.address))}" target="_blank" rel="noopener noreferrer">Abrir mapa</a>` : ''}
     </div>
     <div class="actions agenda-detail-actions">${action}</div>`)
   dialog.querySelector('[data-edit]')?.addEventListener('click', () => {
@@ -307,11 +422,11 @@ function showLesson(ctx, lesson) {
   })
   dialog.querySelector('[data-change]')?.addEventListener('click', () => {
     dialog.close()
-    openLessonResolution(lesson, ctx, { future: Date.parse(lesson.endsAt) > Date.now() })
+    openLessonResolution(lesson, ctx, { future: !lessonEnded(lesson, ctx) })
   })
   dialog.querySelector('[data-confirm]')?.addEventListener('click', () => {
     dialog.close()
-    ctx.navigate('pending', { lessonId: lesson.id })
+    ctx.navigate('lessons', { tab: 'review', lessonId: lesson.id })
   })
 }
 
@@ -342,7 +457,10 @@ function openLesson(ctx, original) {
   const time = original.time || proposeTime(ctx, date)
   const studentDuration = isLessonDuration(selected?.duration) ? selected.duration : defaultLessonDuration
   const duration = original.duration ?? studentDuration
-  const location = original.location || selected?.location || 'presencial'
+  const location = original.location || 'presencial'
+  const addressFor = student => original.id && student?.id === original.studentId && location !== 'online'
+    ? original.address ?? student?.address ?? ''
+    : student?.address ?? ''
   const dialog = ctx.dialog(original.id ? 'Editar aula' : 'Nova aula', `
     <form class="agenda-form stack">
       <div class="field-grid">
@@ -359,14 +477,18 @@ function openLesson(ctx, original) {
           <option value="presencial" ${location === 'online' ? '' : 'selected'}>Presencial</option>
           <option value="online" ${location === 'online' ? 'selected' : ''}>Online</option>
         </select></label>
-        <label class="field wide" data-location-field ${location === 'online' ? 'hidden' : ''}>Endereço<input name="address" value="${e(original.address || selected?.address || '')}" maxlength="300" autocomplete="off"></label>
+        <div class="field wide" data-location-field ${location === 'online' ? 'hidden' : ''}>
+          <label for="lesson-address">Endereço</label>
+          <input id="lesson-address" name="address" value="${e(addressFor(selected))}" maxlength="400" autocomplete="off" aria-describedby="lesson-address-hint" ${location === 'online' ? 'disabled' : ''}>
+          <small class="muted" id="lesson-address-hint" hidden>A ficha do aluno está sem endereço.</small>
+        </div>
         ${original.id ? '' : `<label class="field wide">Repetição<select name="recurrence"><option value="one">Aula avulsa</option><option value="weekly">Aula semanal</option></select></label>
           <label class="field wide" data-weekly hidden>Quantidade de semanas<input type="number" name="repeatWeeks" min="2" max="104" value="4"></label>
           <div class="wide agenda-exceptions" data-exceptions hidden></div>`}
       </div>
       <div class="agenda-estimate"><span data-estimate-label>Valor previsto por aula</span><strong data-estimate>${brl(0)}</strong><small data-tariff></small></div>
-      <p class="notice agenda-form-warning" data-conflict hidden></p>
-      <p class="notice agenda-form-warning" data-error hidden role="alert"></p>
+      <p class="notice agenda-form-warning" data-conflict hidden role="status"></p>
+      <p class="notice agenda-form-warning" data-error hidden role="alert" tabindex="-1"></p>
       <div class="actions agenda-form-actions">
         <button type="button" class="btn subtle" data-close>Voltar</button>
         <button type="submit" class="btn primary">${original.id ? 'Salvar alterações' : 'Salvar na agenda'}</button>
@@ -378,6 +500,14 @@ function openLesson(ctx, original) {
   const recurrence = field('recurrence')
   const weekly = form.querySelector('[data-weekly]')
   const exceptionBox = form.querySelector('[data-exceptions]')
+  const warning = form.querySelector('[data-conflict]')
+  const address = field('address')
+  const addressField = form.querySelector('[data-location-field]')
+  const addressHint = form.querySelector('#lesson-address-hint')
+  const chosenStudent = () => options.find(student => student.id === field('studentId').value)
+  const syncAddressHint = student => {
+    addressHint.hidden = !student || Boolean(student.address || address.value.trim())
+  }
   const syncEstimate = () => {
     const date = field('date').value
     const time = field('time').value
@@ -403,12 +533,20 @@ function openLesson(ctx, original) {
     form.querySelector('[data-estimate]').textContent = dates.length && validDuration && Number.isFinite(estimate) ? brl(estimate) : '—'
     form.querySelector('[data-tariff]').textContent = tariff?.name ? `${tariff.name} (${tariff.percent > 0 ? '+' : ''}${tariff.percent}%)` : ''
     const start = time ? minutes(time) : 0
-    const collisions = time && duration ? dates.filter(day =>
-      busyIntervals(day, state, original.id).some(([from, to]) => start < to && start + duration > from)) : []
-    const warning = form.querySelector('[data-conflict]')
+    const collisions = time && validDuration ? dates.flatMap(day => {
+      const busy = busyIntervals(day, ctx.state, original.id).find(({ from, to }) => start < to && start + duration > from)
+      return busy ? [{ day, busy }] : []
+    }) : []
     warning.hidden = !collisions.length
-    const guidance = repeating ? 'Escolha outro horário ou pule a data da série.' : 'Escolha outro horário.'
-    warning.textContent = collisions.length ? `Horário ocupado em ${collisions.map(day => dateLabel(day, shortDate)).join(', ')}. ${guidance}` : ''
+    if (!collisions.length) {
+      warning.textContent = ''
+      return
+    }
+    const [{ day, busy }] = collisions
+    const others = collisions.length - 1
+    const more = others ? ` A série tem conflito em mais ${others} ${others === 1 ? 'data' : 'datas'}.` : ''
+    const guidance = repeating ? `Escolha outro horário ou pule a ocorrência de ${dateLabel(day, shortDate)}.` : 'Escolha outro horário.'
+    warning.textContent = `${busyDescription(busy, ctx.state)}${more} ${guidance}`
   }
   const syncExceptions = () => {
     if (!recurrence) return
@@ -426,22 +564,26 @@ function openLesson(ctx, original) {
       }).join('')}</div></details>`
   }
   field('studentId').onchange = () => {
-    const student = options.find(item => item.id === field('studentId').value)
+    const student = chosenStudent()
+    address.value = addressFor(student)
+    syncAddressHint(student)
     if (!student) return
     field('rate').value = moneyInput(student.rateCents)
     field('duration').value = isLessonDuration(student.duration) ? student.duration : defaultLessonDuration
-    field('address').value = student.address || ''
-    field('location').value = student.location === 'online' ? 'online' : 'presencial'
-    field('location').dispatchEvent(new Event('change', { bubbles: true }))
     syncEstimate()
   }
   field('location').onchange = () => {
-    form.querySelector('[data-location-field]').hidden = field('location').value === 'online'
+    const online = field('location').value === 'online'
+    addressField.hidden = online
+    address.disabled = online
   }
+  address.oninput = () => syncAddressHint(chosenStudent())
   form.addEventListener('input', event => {
+    errors(form)
     if (['repeatWeeks', 'date', 'recurrence'].includes(event.target.name)) syncExceptions()
     syncEstimate()
   })
+  syncAddressHint(selected)
   syncExceptions()
   syncEstimate()
   form.querySelector('[data-close]').onclick = () => dialog.close()
@@ -472,6 +614,8 @@ function openLesson(ctx, original) {
       ctx.toast(original.id ? 'Aula atualizada.' : record.repeatWeeks ? 'Aulas adicionadas à agenda.' : 'Aula adicionada à agenda.')
     } catch (error) {
       errors(form, error)
+      if (error.status === 409) warning.hidden = true
+      form.querySelector('[data-error]').focus()
     } finally {
       submit.disabled = false
     }
@@ -479,16 +623,18 @@ function openLesson(ctx, original) {
 }
 
 function openBlock(ctx, block) {
-  const start = block.start || proposeTime(ctx, block.date)
-  const end = block.end || clock(Math.min(minutes(start) + 60, 1440))
-  const midnight = end === '24:00'
+  const allDay = isAllDayBlock(block)
+  const start = !allDay && block.start ? block.start : proposeTime(ctx, block.date)
+  const end = !allDay && block.end ? block.end : clock(Math.min(minutes(start) + 60, 1440))
   const dialog = ctx.dialog(block.id ? 'Editar bloqueio' : 'Bloquear horário', `
     <form class="agenda-form stack">
       <div class="field-grid">
         <label class="field wide">Data<input type="date" name="date" value="${e(block.date)}" required></label>
-        <label class="field">Início<input type="time" name="start" value="${e(start)}" required></label>
-        <label class="field">Fim<input type="time" name="end" value="${midnight ? '' : e(end)}" ${midnight ? 'disabled' : ''} required></label>
-        <label class="agenda-midnight wide"><input type="checkbox" name="midnight" ${midnight ? 'checked' : ''}> Bloquear até a meia-noite</label>
+        <label class="checkbox-label wide"><input type="checkbox" name="allDay" ${allDay ? 'checked' : ''}> Bloquear o dia todo</label>
+        <fieldset class="form-fields field-grid wide" data-block-hours ${allDay ? 'hidden disabled' : ''}>
+          <label class="field">Início<input type="time" name="start" value="${e(start)}" required></label>
+          <label class="field">Fim<input type="time" name="end" value="${e(end === '24:00' ? '00:00' : end)}" required></label>
+        </fieldset>
         <label class="field wide">Motivo<input name="reason" maxlength="120" value="${e(block.reason || '')}" placeholder="Ex. compromisso"></label>
       </div>
       <p class="notice agenda-form-warning" data-error hidden role="alert"></p>
@@ -499,8 +645,12 @@ function openBlock(ctx, block) {
     </form>`)
   const form = dialog.querySelector('form')
   const submit = form.querySelector('[type="submit"]')
-  const endsAtMidnight = form.elements.namedItem('midnight')
-  endsAtMidnight.onchange = () => { form.elements.namedItem('end').disabled = endsAtMidnight.checked }
+  const fullDay = form.elements.namedItem('allDay')
+  const hours = form.querySelector('[data-block-hours]')
+  fullDay.onchange = () => {
+    hours.hidden = fullDay.checked
+    hours.disabled = fullDay.checked
+  }
   function done(message) {
     dialog.close()
     ctx.redraw()
@@ -524,9 +674,12 @@ function openBlock(ctx, block) {
   form.onsubmit = async event => {
     event.preventDefault()
     const formData = new FormData(form)
+    const start = fullDay.checked ? '00:00' : formData.get('start')
+    const end = formData.get('end')
     const record = {
-      date: formData.get('date'), start: formData.get('start'),
-      end: endsAtMidnight.checked ? '24:00' : formData.get('end'), reason: formData.get('reason')
+      date: formData.get('date'), start,
+      end: fullDay.checked || (end === '00:00' && start !== '00:00') ? '24:00' : end,
+      reason: formData.get('reason')
     }
     if (block.id) record.id = block.id
     submit.disabled = true
@@ -541,4 +694,5 @@ function openBlock(ctx, block) {
       submit.disabled = false
     }
   }
+  return dialog
 }

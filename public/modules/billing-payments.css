@@ -1,0 +1,51 @@
+.stack.billing-receive-form {
+  gap: .7rem;
+}
+
+.billing-receive-student {
+  overflow-wrap: anywhere;
+}
+
+.billing-receive-summary {
+  padding: .55rem .7rem;
+  border-radius: .5rem;
+  background: var(--canvas);
+  font-size: .9rem;
+}
+
+.billing-receive-summary strong {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.billing-receive-details {
+  border-top: 1px solid var(--line);
+  font-size: .9rem;
+}
+
+.billing-receive-details > summary {
+  padding: .55rem 0;
+}
+
+.billing-receive-note {
+  overflow-wrap: anywhere;
+}
+
+.billing-lesson-details {
+  border-top: 1px solid var(--line);
+  font-size: .9rem;
+}
+
+.billing-lesson-details .statement-list li {
+  align-items: center;
+  padding: .45rem 0;
+}
+
+.billing-lesson-details .btn {
+  padding-inline: .65rem;
+}
+
+.billing-lesson-unavailable {
+  font-size: .8rem;
+}

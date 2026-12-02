@@ -1,3 +1,6 @@
+import { DEFAULT_PIX_CITY, normalizePixSettings } from '../public/modules/pix.js'
+import { scheduleConflict } from '../public/modules/schedule-conflict.js'
+
 const DAY_MS = 86_400_000
 const MINUTE_MS = 60_000
 const DURATION_STEP = 30
@@ -5,6 +8,7 @@ const DEFAULT_LESSON_DURATION = 90
 const AGENDA_TIMEZONE = 'America/Fortaleza'
 const DEFAULT_SUBJECTS = ['Matemática', 'Português', 'Ciências', 'História', 'Geografia', 'Inglês', 'Física', 'Química', 'Biologia', 'Redação']
 const contactTypesAllowed = new Set(['pai', 'mae', 'avos', 'tios', 'outro'])
+const lessonResultStatuses = new Set(['completed', 'cancelled', 'no-show', 'rescheduled'])
 const datePattern = /^(\d{4})-(\d{2})-(\d{2})$/
 const timePattern = /^([01]\d|2[0-3]):([0-5]\d)$/
 const zoneFormatters = new Map()
@@ -140,12 +144,15 @@ export function initialState() {
       tariffs: [],
       holidays: [],
       subjects: [...DEFAULT_SUBJECTS],
+      pix: null,
     },
     students: [],
+    schools: [],
     contacts: [],
     lessons: [],
     blocks: [],
     payments: [],
+    billingCharges: [],
   }
 }
 
@@ -187,39 +194,103 @@ function rememberSubject(state, subject, previousSubject) {
   subjects.push(subject)
 }
 
-function saveContact(state, data) {
-  const current = data.id ? getRecord(state.contacts, data.id, 'Contato') : null
-  const contact = {
-    id: current?.id ?? crypto.randomUUID(),
-    name: requiredText(data.name, 'o nome do contato'),
-    phone: optionalText(data.phone, 'o telefone do contato', 40),
-  }
-  if (current) Object.assign(current, contact)
-  else state.contacts.push(contact)
+function ownedContact(state, contactId, studentId) {
+  const contact = getRecord(state.contacts, contactId, 'Contato')
+  if (contact.studentId !== studentId) fail('Escolha um contato desta ficha.', 409)
   return contact
 }
 
-function saveStudent(state, data, now) {
-  const current = data.id ? getRecord(state.students, data.id, 'Aluno') : null
+function readContactType(value) {
+  if (value == null || value === '') return ''
+  if (!contactTypesAllowed.has(value)) fail('Escolha um tipo válido para cada contato.')
+  return value
+}
+
+function prepareStudentContacts(state, data, studentId) {
+  const contactIds = []
+  const contactTypes = {}
+  const changes = []
+  let financialContactId = null
+
+  for (const value of arrayField(data, 'os contatos do aluno', 30)) {
+    const draft = asObject(value)
+    if (draft.id !== undefined && (typeof draft.id !== 'string' || !draft.id)) {
+      fail('Confira os contatos do aluno.')
+    }
+    if (draft.financial !== undefined && typeof draft.financial !== 'boolean') {
+      fail('Escolha o responsável financeiro.')
+    }
+    const current = draft.id === undefined ? null : ownedContact(state, draft.id, studentId)
+    const id = current?.id ?? crypto.randomUUID()
+    if (contactIds.includes(id)) fail('Inclua cada contato uma vez na ficha.')
+    const contact = {
+      id,
+      studentId,
+      name: requiredText(draft.name, 'o nome do contato'),
+      phone: optionalText(draft.phone, 'o telefone do contato', 40),
+    }
+    const type = readContactType(draft.type)
+    if (type) contactTypes[id] = type
+    if (draft.financial) {
+      if (financialContactId) fail('Escolha um único responsável financeiro.')
+      financialContactId = id
+    }
+    contactIds.push(id)
+    changes.push({ current, contact })
+  }
+
+  return { contactIds, contactTypes, financialContactId, changes }
+}
+
+function readStudentContactLinks(state, data, current, studentId) {
   const contactIds = [...new Set(arrayField(data.contactIds ?? current?.contactIds ?? [], 'os contatos do aluno', 30))]
   const financialContactId = data.financialContactId === undefined ? current?.financialContactId ?? null : data.financialContactId || null
   if (financialContactId && !contactIds.includes(financialContactId)) contactIds.push(financialContactId)
-  for (const contactId of contactIds) getRecord(state.contacts, contactId, 'Contato')
+  for (const contactId of contactIds) ownedContact(state, contactId, studentId)
 
   const requestedTypes = data.contactTypes === undefined ? current?.contactTypes : data.contactTypes
   const contactTypes = {}
   for (const [contactId, type] of Object.entries(asObject(requestedTypes ?? {}))) {
-    if (!contactIds.includes(contactId) || type == null || type === '') continue
-    if (!contactTypesAllowed.has(type)) fail('Escolha um tipo válido para cada contato.')
-    contactTypes[contactId] = type
+    if (!contactIds.includes(contactId)) continue
+    const validatedType = readContactType(type)
+    if (validatedType) contactTypes[contactId] = validatedType
   }
+
+  return { contactIds, contactTypes, financialContactId, changes: [] }
+}
+
+function saveSchool(state, data) {
+  const current = data.id ? getRecord(state.schools, data.id, 'Colégio') : null
+  const name = requiredText(data.name, 'o nome do colégio')
+  if (state.schools.some(school => school !== current
+    && school.name.localeCompare(name, 'pt-BR', { sensitivity: 'base' }) === 0)) {
+    fail('Já existe um colégio com esse nome.', 409)
+  }
+  if (current) {
+    current.name = name
+    return current
+  }
+  const school = { id: crypto.randomUUID(), name }
+  state.schools.push(school)
+  return school
+}
+
+function saveStudent(state, data, now) {
+  const current = data.id ? getRecord(state.students, data.id, 'Aluno') : null
+  const id = current?.id ?? crypto.randomUUID()
+  const schoolId = data.schoolId === undefined ? current?.schoolId : data.schoolId
+  if (schoolId != null && schoolId !== '') getRecord(state.schools, schoolId, 'Colégio')
+  const { contactIds, contactTypes, financialContactId, changes } = data.contacts === undefined
+    ? readStudentContactLinks(state, data, current, id)
+    : prepareStudentContacts(state, data.contacts, id)
 
   const active = data.active ?? current?.active ?? true
   if (typeof active !== 'boolean') fail('Escolha a situação do aluno.')
   const student = {
-    id: current?.id ?? crypto.randomUUID(),
+    id,
     createdAt: current?.createdAt ?? now.toISOString(),
     name: requiredText(data.name, 'o nome do aluno'),
+    schoolId: schoolId || null,
     phone: optionalText(data.phone, 'o telefone do aluno', 40),
     address: optionalText(data.address, 'o endereço do aluno', 400),
     active,
@@ -228,7 +299,11 @@ function saveStudent(state, data, now) {
     financialContactId,
     duration: lessonDuration(data.duration ?? current?.duration ?? DEFAULT_LESSON_DURATION, 'a duração padrão', current?.duration),
     rateCents: boundedInteger(data.rateCents ?? 0, 'o valor por hora', 0, 10_000_000),
-    location: optionalText(data.location ?? 'presencial', 'o local da aula'),
+    location: optionalText(data.location ?? current?.location ?? 'presencial', 'o local da aula'),
+  }
+  for (const change of changes) {
+    if (change.current) Object.assign(change.current, change.contact)
+    else state.contacts.push(change.contact)
   }
   if (current) Object.assign(current, student)
   else state.students.push(student)
@@ -274,24 +349,43 @@ function blockTime(block, timezone) {
 }
 
 function savedBlockTime(block, timezone) {
-  if (!block.startsAt || !block.endsAt) return blockTime(block, timezone)
-  return { start: Date.parse(block.startsAt), end: Date.parse(block.endsAt) }
+  const start = Date.parse(block.startsAt)
+  const end = Date.parse(block.endsAt)
+  return start < end ? { start, end } : blockTime(block, timezone)
 }
 
-function ensureFree(state, lesson, excludedId) {
+function savedLessonTime(lesson, timezone) {
   const start = Date.parse(lesson.startsAt)
   const end = Date.parse(lesson.endsAt)
-  const localDate = lesson.date.split('-').reverse().join('/')
-  const blocked = state.blocks.some(block => {
+  if (start < end) return { start, end }
+  const times = lessonTime(lesson.date, lesson.time, lesson.duration, timezone)
+  return { start: Date.parse(times.startsAt), end: Date.parse(times.endsAt) }
+}
+
+function conflictDescription(interval, timezone, details) {
+  const start = localParts(interval.start, timezone)
+  const end = localParts(interval.end, timezone)
+  return scheduleConflict({ ...details, date: start.date, start: start.time, end: end.time, endDate: end.date })
+}
+
+function ensureFree(state, requested, { lessonId, replacementId, blockId, advice = 'Escolha outro horário.' } = {}) {
+  for (const block of state.blocks) {
+    if (block.id === blockId) continue
     const interval = savedBlockTime(block, state.settings.timezone)
-    return overlaps(start, end, interval.start, interval.end)
-  })
-  if (blocked) fail(`Este horário tem um bloqueio (${localDate}, ${lesson.time}).`, 409)
-  const conflict = state.lessons.some(other =>
-    other.id !== excludedId && other.status === 'scheduled' &&
-    overlaps(start, end, Date.parse(other.startsAt), Date.parse(other.endsAt))
-  )
-  if (conflict) fail(`Já existe uma aula neste horário (${localDate}, ${lesson.time}).`, 409)
+    if (overlaps(requested.start, requested.end, interval.start, interval.end)) {
+      const conflict = conflictDescription(interval, state.settings.timezone, { kind: 'block', blockReason: block.reason })
+      fail(`${conflict} ${advice}`, 409)
+    }
+  }
+  for (const lesson of state.lessons) {
+    if (lesson.id === lessonId || lesson.id === replacementId || lesson.status !== 'scheduled') continue
+    const interval = savedLessonTime(lesson, state.settings.timezone)
+    if (overlaps(requested.start, requested.end, interval.start, interval.end)) {
+      const studentName = state.students.find(student => student.id === lesson.studentId)?.name
+      const conflict = conflictDescription(interval, state.settings.timezone, { kind: 'lesson', studentName })
+      fail(`${conflict} ${advice}`, 409)
+    }
+  }
 }
 
 function buildLesson(state, data, student, { current, previousDuration = current?.duration } = {}) {
@@ -303,8 +397,10 @@ function buildLesson(state, data, student, { current, previousDuration = current
   const duration = lessonDuration(data.duration ?? defaultDuration, 'a duração da aula', previousDuration)
   const rateCents = boundedInteger(data.rateCents ?? student.rateCents, 'o valor por hora', 0, 10_000_000)
   const subject = optionalText(data.subject, 'a matéria da aula')
-  const location = requiredText(data.location ?? student.location, 'o local da aula')
-  const address = optionalText(data.address ?? (location === 'online' ? '' : student.address), 'o endereço da aula', 400)
+  const location = requiredText(data.location ?? 'presencial', 'o local da aula')
+  const address = location === 'online' ? '' : optionalText(
+    data.address === undefined ? student.address : data.address, 'o endereço da aula', 400,
+  )
   const times = lessonTime(date, time, duration, state.settings.timezone)
   const sameSchedule = current && date === current.date && time === current.time
   const tariff = sameSchedule ? null : tariffAdjustment(state.settings, date, time)
@@ -343,7 +439,10 @@ function createLesson(state, data) {
   }
   const created = dates.filter(date => !exceptions.has(date)).map(date => {
     const lesson = buildLesson(state, { ...data, date }, student)
-    ensureFree(state, lesson)
+    const advice = seriesId
+      ? `Ajuste o horário da série ou pule a ocorrência de ${date.split('-').reverse().join('/')}.`
+      : undefined
+    ensureFree(state, savedLessonTime(lesson, state.settings.timezone), { advice })
     if (seriesId) lesson.seriesId = seriesId
     return lesson
   })
@@ -357,9 +456,11 @@ function editLesson(state, data) {
   const current = getRecord(state.lessons, data.id, 'Aula')
   if (current.status !== 'scheduled') fail('Escolha uma aula agendada para editar.', 409)
   const student = getRecord(state.students, data.studentId ?? current.studentId, 'Aluno')
-  if (!student.active && current.studentId !== student.id) fail('Escolha um aluno ativo para marcar a aula.', 409)
-  const lesson = buildLesson(state, { ...current, ...data }, student, { current })
-  ensureFree(state, lesson, current.id)
+  const sameStudent = current.studentId === student.id
+  if (!student.active && !sameStudent) fail('Escolha um aluno ativo para marcar a aula.', 409)
+  const address = data.address === undefined && sameStudent && current.location !== 'online' ? current.address : data.address
+  const lesson = buildLesson(state, { ...current, ...data, address }, student, { current })
+  ensureFree(state, savedLessonTime(lesson, state.settings.timezone), { lessonId: current.id })
   rememberSubject(state, lesson.subject, current.subject)
   Object.assign(current, lesson)
   return current
@@ -381,27 +482,68 @@ function reviseLesson(state, data, now) {
 
   const paidCents = totalPaid(state, current.id)
   if (data.status !== 'scheduled') return saveLessonResult(state, current, data, now, paidCents)
-  if (paidCents > 0) fail('Esta aula já tem recebimento registrado. Ajuste o resultado mantendo o valor recebido.', 409)
+  ensureLessonResultUnbilled(state, current.id)
+  if (paidCents > 0) fail('Desfaça o pagamento desta aula em Receber → Histórico antes de voltar para A confirmar.', 409)
+  return reopenLesson(state, current)
+}
+
+function reopenLesson(state, current, replacement) {
   const times = lessonTime(current.date, current.time, current.duration, state.settings.timezone)
-  ensureFree(state, { ...current, ...times }, current.id)
+  const advice = current.status === 'rescheduled' ? 'Libere o horário original na Agenda e tente novamente.' : undefined
+  ensureFree(state, { start: Date.parse(times.startsAt), end: Date.parse(times.endsAt) }, {
+    lessonId: current.id, replacementId: replacement?.id, advice,
+  })
   Object.assign(current, times, { status: 'scheduled' })
-  for (const field of ['actualDuration', 'chargeCents', 'reason', 'cancelledBy', 'resolutionDate', 'resolvedAt']) {
+  for (const field of ['actualDuration', 'chargeCents', 'reason', 'cancelledBy', 'resolutionDate', 'resolvedAt', 'replacementId']) {
     delete current[field]
   }
+  if (replacement) state.lessons.splice(state.lessons.indexOf(replacement), 1)
   return current
+}
+
+function undoReschedule(state, data) {
+  const current = getRecord(state.lessons, data.id, 'Aula')
+  if (current.status !== 'rescheduled') fail('Escolha uma aula remarcada para desfazer a remarcação.', 409)
+  const replacements = state.lessons.filter(lesson => lesson.id === current.replacementId || lesson.originalId === current.id)
+  const [replacement] = replacements
+  if (replacements.length > 1 || (replacement && (replacement === current ||
+    (replacement.originalId && replacement.originalId !== current.id) ||
+    state.lessons.some(lesson => lesson !== current && lesson.replacementId === replacement.id)))) {
+    fail('O vínculo entre as aulas está inconsistente. Revise as aulas na Agenda.', 409)
+  }
+  if (replacement && (replacement.status === 'rescheduled' || replacement.replacementId ||
+    state.lessons.some(lesson => lesson.originalId === replacement.id))) {
+    fail('Desfaça primeiro a última remarcação da aula substituta.', 409)
+  }
+  const active = activeChargeIds(state)
+  for (const [lesson, label] of [[current, 'original'], [replacement, 'substituta']]) {
+    if (!lesson) continue
+    const chargeId = active.get(lesson.id)
+    if (chargeId && hasChargePayments(state, chargeId)) {
+      fail(`Abra Receber → Histórico e desfaça os pagamentos da cobrança da aula ${label} antes de desfazer a remarcação.`, 409)
+    }
+    if (chargeId) fail(`Abra Cobrar → Histórico e desfaça o envio da cobrança da aula ${label} antes de desfazer a remarcação.`, 409)
+    if (state.payments.some(payment => payment.lessonId === lesson.id)) {
+      fail(`Abra Receber → Histórico e desfaça o pagamento da aula ${label} antes de desfazer a remarcação.`, 409)
+    }
+  }
+  if (replacement && replacement.status !== 'scheduled') {
+    fail('A aula substituta já tem resultado. Desfaça a confirmação dela no Histórico antes de desfazer a remarcação.', 409)
+  }
+  return reopenLesson(state, current, replacement)
 }
 
 function saveLessonResult(state, current, data, now, paidCents = 0) {
   const status = data.status
-  if (!['completed', 'cancelled', 'no-show', 'rescheduled'].includes(status)) fail('Escolha o resultado da aula.')
+  if (!lessonResultStatuses.has(status)) fail('Escolha o resultado da aula.')
   const nowMs = now.getTime()
-  const originalEndsAt = Date.parse(current.endsAt)
+  const originalEndsAt = savedLessonTime(current, state.settings.timezone).end
   if ((status === 'completed' || status === 'no-show') && nowMs < originalEndsAt) {
     fail('Confirme o resultado depois que o horário da aula terminar.', 409)
   }
 
   const sameResult = status === current.status
-  const previousActual = sameResult ? current.actualDuration : undefined
+  const previousActual = sameResult ? current.actualDuration ?? (status === 'completed' ? current.duration : 0) : undefined
   const requestedDuration = data.actualDuration ?? previousActual ?? current.duration
   const previousDuration = requestedDuration === previousActual ? previousActual : current.duration
   const actualDuration = status === 'completed'
@@ -412,10 +554,15 @@ function saveLessonResult(state, current, data, now, paidCents = 0) {
     : 0
   const defaultCharge = sameResult && actualDuration === previousActual ? current.chargeCents ?? calculatedCharge : calculatedCharge
   const chargeCents = boundedInteger(data.chargeCents ?? defaultCharge, 'o valor a cobrar', 0, 2_000_000_000)
-  if (chargeCents < paidCents) fail('Informe um valor a cobrar igual ou maior que o total recebido para esta aula.', 409)
-  const subject = status === 'completed' && data.subject !== undefined
-    ? optionalText(data.subject, 'a matéria da aula')
+  const subject = status === 'completed'
+    ? optionalText(data.subject === undefined ? current.subject : data.subject, 'a matéria da aula')
     : current.subject
+  if (status === 'completed' && !subject) fail('Selecione a matéria.')
+  if (!sameResult || actualDuration !== previousActual || chargeCents !== current.chargeCents ||
+      (subject ?? '') !== (current.subject ?? '')) {
+    ensureLessonResultUnbilled(state, current.id)
+  }
+  if (chargeCents < paidCents) fail('Informe um valor a cobrar igual ou maior que o total recebido para esta aula.', 409)
   const defaultReason = sameResult ? current.reason : undefined
   const reason = optionalText(data.reason === undefined ? defaultReason : data.reason, 'o motivo', 400)
   const defaultAuthor = sameResult ? current.cancelledBy : status === 'no-show' ? 'student' : ''
@@ -429,7 +576,7 @@ function saveLessonResult(state, current, data, now, paidCents = 0) {
     if (date === current.date && time === current.time) fail('Escolha uma nova data ou horário para remarcar a aula.')
     replacement = buildLesson(state, { ...current, date, time }, student, { previousDuration: current.duration })
     if (nowMs < originalEndsAt && Date.parse(replacement.startsAt) < nowMs) fail('Escolha um horário futuro para remarcar a aula.')
-    ensureFree(state, replacement, current.id)
+    ensureFree(state, savedLessonTime(replacement, state.settings.timezone), { lessonId: current.id })
     replacement.originalId = current.id
     replacement.payerContactId = current.payerContactId
     if (current.seriesId) replacement.seriesId = current.seriesId
@@ -464,15 +611,7 @@ function saveBlock(state, data) {
     reason: optionalText(data.reason, 'o motivo do bloqueio', 200),
   }
   const interval = blockTime(block, state.settings.timezone)
-  const conflictingLesson = state.lessons.some(lesson => lesson.status === 'scheduled' &&
-    overlaps(interval.start, interval.end, Date.parse(lesson.startsAt), Date.parse(lesson.endsAt)))
-  if (conflictingLesson) fail('Já existe uma aula nesse horário. Edite o horário da aula ou do bloqueio.', 409)
-  const conflictingBlock = state.blocks.some(other => {
-    if (other.id === current?.id) return false
-    const times = savedBlockTime(other, state.settings.timezone)
-    return overlaps(interval.start, interval.end, times.start, times.end)
-  })
-  if (conflictingBlock) fail('Já existe um bloqueio nesse horário. Ajuste o intervalo.', 409)
+  ensureFree(state, interval, { blockId: current?.id, advice: 'Ajuste o intervalo do bloqueio.' })
   block.startsAt = new Date(interval.start).toISOString()
   block.endsAt = new Date(interval.end).toISOString()
   if (current) Object.assign(current, block)
@@ -490,24 +629,185 @@ function totalPaid(state, lessonId) {
   return state.payments.reduce((sum, payment) => payment.lessonId === lessonId ? sum + payment.amountCents : sum, 0)
 }
 
+function activeChargeIds(state) {
+  const ids = new Map()
+  for (const charge of state.billingCharges) {
+    if (charge.cancelledAt) continue
+    for (const item of charge.items) ids.set(item.id, charge.id)
+  }
+  return ids
+}
+
+function hasChargePayments(state, chargeId) {
+  return state.payments.some(payment => payment.chargeId === chargeId)
+}
+
+function ensureLessonResultUnbilled(state, lessonId) {
+  const chargeId = activeChargeIds(state).get(lessonId)
+  if (!chargeId) return
+  if (hasChargePayments(state, chargeId)) {
+    fail('Desfaça os pagamentos desta cobrança em Receber → Histórico. Depois, desfaça o envio em Cobrar → Histórico.', 409)
+  }
+  fail('Desfaça o envio da cobrança em Cobrar → Histórico antes de alterar o resultado da aula.', 409)
+}
+
+function ensureUnbilled(state, lessonIds, message) {
+  const active = activeChargeIds(state)
+  if (lessonIds.some(id => active.has(id))) fail(message, 409)
+}
+
+function paymentDetails(state, data, now) {
+  const date = data.date
+  readDate(date, 'a data do recebimento')
+  if (date > localParts(now.getTime(), state.settings.timezone).date) fail('Informe a data em que você recebeu o pagamento.')
+  return { date, note: optionalText(data.note, 'a observação do recebimento', 300) }
+}
+
 function addPayment(state, data, now) {
   const lesson = getRecord(state.lessons, data.lessonId, 'Aula')
   if (lesson.status === 'scheduled') fail('Confirme o resultado da aula antes de registrar o recebimento.', 409)
+  ensureUnbilled(state, [lesson.id], 'Registre o pagamento na cobrança enviada.')
   const amountCents = boundedInteger(data.amountCents, 'o valor recebido', 1, 2_000_000_000)
   const paidCents = totalPaid(state, lesson.id)
   const remainingCents = lesson.chargeCents - paidCents
   if (amountCents > remainingCents) fail('Digite um valor até o saldo em aberto da aula.', 409)
-  readDate(data.date, 'a data do recebimento')
-  if (data.date > localParts(now.getTime(), state.settings.timezone).date) fail('Informe a data em que você recebeu o pagamento.')
   const payment = {
     id: crypto.randomUUID(),
     lessonId: lesson.id,
     amountCents,
-    date: data.date,
-    note: optionalText(data.note, 'a observação do recebimento', 300),
+    ...paymentDetails(state, data, now),
   }
   state.payments.push(payment)
   return payment
+}
+
+function lessonBalances(state, studentId, lessonIds) {
+  arrayField(lessonIds, 'as aulas selecionadas', 1000)
+  const selected = new Set(lessonIds)
+  if (!lessonIds.length || selected.size !== lessonIds.length || lessonIds.some(id => typeof id !== 'string' || !id)) {
+    fail('Selecione cada aula uma vez.')
+  }
+
+  const lessons = state.lessons.filter(lesson => selected.has(lesson.id))
+  if (lessons.length !== selected.size) fail('Alguma aula da seleção está indisponível. Atualize a página e tente novamente.', 404)
+  const paidByLesson = new Map()
+  for (const payment of state.payments) {
+    if (selected.has(payment.lessonId)) {
+      paidByLesson.set(payment.lessonId, (paidByLesson.get(payment.lessonId) ?? 0) + payment.amountCents)
+    }
+  }
+  lessons.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || a.id.localeCompare(b.id))
+
+  return lessons.map(lesson => {
+    if (lesson.studentId !== studentId) fail('Selecione as aulas do mesmo aluno.', 409)
+    if (!lessonResultStatuses.has(lesson.status)) fail('Confirme o resultado das aulas antes de continuar.', 409)
+    const paidCents = paidByLesson.get(lesson.id) ?? 0
+    const balanceCents = lesson.chargeCents - paidCents
+    if (!Number.isSafeInteger(balanceCents) || balanceCents < 0) fail('Confira o saldo das aulas.', 409)
+    return { lesson, paidCents, balanceCents }
+  })
+}
+
+function ensureOpenBalances(balances) {
+  if (balances.some(({ balanceCents }) => balanceCents === 0)) fail('Selecione aulas com saldo em aberto.', 409)
+}
+
+function recordPaymentBatch(state, balances, data, now, chargeId) {
+  const totalBalance = balances.reduce((sum, balance) => sum + balance.balanceCents, 0)
+  const amountCents = boundedInteger(data.amountCents, 'o valor recebido', 1, Number.MAX_SAFE_INTEGER)
+  if (amountCents > totalBalance) fail('Digite um valor até o saldo em aberto das aulas selecionadas.', 409)
+  const details = paymentDetails(state, data, now)
+
+  const batchId = crypto.randomUUID()
+  const payments = []
+  let remainingCents = amountCents
+  for (const { lesson, balanceCents } of balances) {
+    if (!remainingCents) break
+    const allocation = Math.min(balanceCents, remainingCents)
+    payments.push({
+      id: crypto.randomUUID(), lessonId: lesson.id, amountCents: allocation, batchId, ...details,
+      ...(chargeId ? { chargeId } : {}),
+    })
+    remainingCents -= allocation
+  }
+  state.payments.push(...payments)
+  return { batchId, amountCents, payments }
+}
+
+function addPaymentBatch(state, data, now) {
+  const student = getRecord(state.students, data.studentId, 'Aluno')
+  const balances = lessonBalances(state, student.id, data.lessonIds)
+  ensureOpenBalances(balances)
+  ensureUnbilled(state, data.lessonIds, 'Registre o pagamento na cobrança enviada.')
+  return recordPaymentBatch(state, balances, data, now)
+}
+
+function sendBillingCharge(state, data, now) {
+  const student = getRecord(state.students, data.studentId, 'Aluno')
+  const balances = lessonBalances(state, student.id, data.lessonIds)
+  ensureOpenBalances(balances)
+  ensureUnbilled(state, data.lessonIds, 'Há aulas da seleção em outra cobrança. Revise as aulas e tente novamente.')
+
+  const contacts = new Map(state.contacts.map(contact => [contact.id, contact]))
+  const payer = contacts.get(balances[0].lesson.payerContactId)
+  if (balances.some(({ lesson }) => contacts.get(lesson.payerContactId) !== payer)) {
+    fail('Selecione as aulas de um mesmo responsável financeiro.', 409)
+  }
+  const amountCents = balances.reduce((sum, item) => sum + item.balanceCents, 0)
+  if (data.amountCents !== amountCents) fail('O saldo da cobrança mudou. Confira o valor e gere o PDF novamente.', 409)
+
+  const charge = {
+    id: crypto.randomUUID(),
+    studentId: student.id,
+    studentName: student.name,
+    payerContactId: payer?.id ?? null,
+    payerName: payer?.name ?? student.name,
+    sentDate: localParts(now.getTime(), state.settings.timezone).date,
+    sentAt: now.toISOString(),
+    amountCents,
+    items: balances.map(({ lesson, paidCents, balanceCents }) => {
+      const { id, date, time, duration, actualDuration, subject, status, chargeCents } = lesson
+      return { id, date, time, duration, actualDuration, subject, status, chargeCents, paidCents, balanceCents }
+    }),
+    pix: state.settings.pix ? { ...state.settings.pix } : null,
+  }
+  state.billingCharges.push(charge)
+  return charge
+}
+
+function getActiveCharge(state, id) {
+  const charge = getRecord(state.billingCharges, id, 'Cobrança')
+  if (charge.cancelledAt) fail('O envio desta cobrança já foi desfeito.', 409)
+  return charge
+}
+
+function payBillingCharge(state, data, now) {
+  const charge = getActiveCharge(state, data.id)
+  const balances = lessonBalances(state, charge.studentId, charge.items.map(item => item.id))
+    .filter(({ balanceCents }) => balanceCents > 0)
+  if (!balances.length) fail('Todos os pagamentos desta cobrança já foram registrados.', 409)
+  return recordPaymentBatch(state, balances, data, now, charge.id)
+}
+
+function undoBillingCharge(state, data, now) {
+  const charge = getActiveCharge(state, data.id)
+  if (hasChargePayments(state, charge.id)) {
+    fail('Abra Receber → Histórico e desfaça os pagamentos desta cobrança antes de desfazer o envio.', 409)
+  }
+  charge.cancelledAt = now.toISOString()
+  return charge
+}
+
+function undoPayment(state, data) {
+  const payments = state.payments.filter(payment => (payment.batchId ?? payment.id) === data.id)
+  if (!payments.length) fail('Pagamento indisponível. Atualize a página e tente novamente.', 404)
+  const active = activeChargeIds(state)
+  if (payments.some(payment => active.has(payment.lessonId) && active.get(payment.lessonId) !== payment.chargeId)) {
+    fail('Desfaça o envio da cobrança atual antes de desfazer esse pagamento.', 409)
+  }
+  const removed = new Set(payments)
+  state.payments = state.payments.filter(payment => !removed.has(payment))
+  return { id: data.id }
 }
 
 function readAvailability(value) {
@@ -566,6 +866,21 @@ function readHolidays(value) {
   }).sort((first, second) => first.date.localeCompare(second.date))
 }
 
+function readPix(value) {
+  if (value === null) return null
+  const config = asObject(value)
+  const key = optionalText(config.key, 'a chave Pix')
+  if (!key) return null
+  const name = optionalText(config.name, 'o nome do titular do Pix').normalize('NFC').replace(/\s+/gu, ' ')
+  const city = optionalText(config.city, 'a cidade do Pix').normalize('NFC').replace(/\s+/gu, ' ') || DEFAULT_PIX_CITY
+  try {
+    const normalized = normalizePixSettings({ key, name, city })
+    return { key: normalized.key, name, city }
+  } catch (error) {
+    fail(error.message)
+  }
+}
+
 function saveSettings(state, data) {
   const timezone = AGENDA_TIMEZONE
   const settings = {
@@ -574,6 +889,7 @@ function saveSettings(state, data) {
     tariffs: readTariffs(data.tariffs),
     holidays: readHolidays(data.holidays),
     subjects: data.subjects === undefined ? state.settings.subjects : readSubjects(data.subjects),
+    pix: data.pix === undefined ? state.settings.pix ?? null : readPix(data.pix),
   }
   if (timezone !== state.settings.timezone) {
     const lessons = state.lessons.map(lesson => lesson.status === 'scheduled' ? {
@@ -602,14 +918,20 @@ export function applyAction(state, action, value, now = new Date()) {
   const data = asObject(value)
   switch (action) {
     case 'student.save': return saveStudent(state, data, now)
-    case 'contact.save': return saveContact(state, data)
+    case 'school.save': return saveSchool(state, data)
     case 'lesson.create': return createLesson(state, data)
     case 'lesson.edit': return editLesson(state, data)
     case 'lesson.resolve': return resolveLesson(state, data, now)
     case 'lesson.revise': return reviseLesson(state, data, now)
+    case 'lesson.undoReschedule': return undoReschedule(state, data)
     case 'block.save': return saveBlock(state, data)
     case 'block.delete': return deleteBlock(state, data)
     case 'payment.add': return addPayment(state, data, now)
+    case 'payment.addBatch': return addPaymentBatch(state, data, now)
+    case 'payment.undo': return undoPayment(state, data)
+    case 'billingCharge.send': return sendBillingCharge(state, data, now)
+    case 'billingCharge.pay': return payBillingCharge(state, data, now)
+    case 'billingCharge.undo': return undoBillingCharge(state, data, now)
     case 'settings.save': return saveSettings(state, data)
     default: fail('Ação indisponível.', 404)
   }

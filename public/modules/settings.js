@@ -1,4 +1,6 @@
 import { dateLabel, e, errors } from "./ui.js";
+import { openSchoolEditor, schoolList } from "./schools.js";
+import { DEFAULT_PIX_CITY } from "./pix.js";
 
 const days = ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"];
 
@@ -21,7 +23,8 @@ function midnightOption(end) {
 function availabilityRow(slot) {
   return `
     <div class="slot-row" data-setting-row>
-      <select data-key="day" aria-label="Dia da semana">
+      <select data-key="day" aria-label="Dia da semana" required>
+        <option value="" disabled ${slot.day == null ? "selected" : ""}>Dia</option>
         ${days.map((day, index) => `<option value="${index}" ${index === slot.day ? "selected" : ""}>${day.replace("-feira", "")}</option>`).join("")}
       </select>
       <input name="start" type="time" value="${e(slot.start)}" aria-label="Início" required>
@@ -175,7 +178,34 @@ function collectSettings(form, { holidays, subjects }) {
     return tariff;
   });
 
-  return { availability, tariffs, holidays, subjects };
+  const pix = {
+    key: form.elements.pixKey.value,
+    name: form.elements.pixName.value,
+    city: form.elements.pixCity.value,
+  };
+  return { availability, tariffs, holidays, subjects, pix };
+}
+
+function pixSection(pix) {
+  return `<section class="card settings-card" aria-labelledby="settings-pix-title">
+    <div class="card-head"><div><h2 id="settings-pix-title">Pix nos relatórios</h2>
+      <p class="muted">Inclua a chave e um QR Code com o saldo em aberto no PDF.</p></div></div>
+    <div class="field-grid">
+      <div class="field wide">
+        <label for="settings-pix-key">Chave Pix</label>
+        <input id="settings-pix-key" name="pixKey" value="${e(pix?.key)}" maxlength="120" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="pix-key-help">
+        <small class="muted" id="pix-key-help">Use CPF, CNPJ, celular com DDD, e-mail ou chave aleatória.</small>
+      </div>
+      <label class="field">Nome do titular
+        <input name="pixName" value="${e(pix?.name)}" maxlength="120" autocomplete="off">
+      </label>
+      <div class="field">
+        <label for="settings-pix-city">Cidade do titular</label>
+        <input id="settings-pix-city" name="pixCity" value="${e(pix?.city || DEFAULT_PIX_CITY)}" maxlength="120" autocomplete="off" aria-describedby="pix-city-help">
+        <small class="muted" id="pix-city-help">O QR Code Pix usa a cidade de quem recebe.</small>
+      </div>
+    </div>
+  </section>`;
 }
 
 function availabilitySection(availability) {
@@ -203,13 +233,14 @@ function dataSection(key, title, instructions, markup, empty, action) {
 }
 
 export function renderSettings(root, ctx) {
-  const { availability, tariffs } = ctx.state.settings;
+  const { availability, tariffs, pix } = ctx.state.settings;
   const savedSettings = JSON.stringify(ctx.state.settings);
   let holidays = [...ctx.state.settings.holidays];
   let subjects = [...(ctx.state.settings.subjects ?? [])].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const schoolsLinked = ctx.params?.section === "schools";
   root.innerHTML = `
-    <header class="page-head"><div><h1>Ajustes</h1><p class="muted">Defina os horários da agenda e os ajustes de preço.</p></div></header>
     <form class="stack settings-form">
+      ${pixSection(pix)}
       ${availabilitySection(availability)}
       ${dataSection(
         "tariffs",
@@ -221,34 +252,58 @@ export function renderSettings(root, ctx) {
       )}
       ${compactSection("holidays", "Feriados", "Adicionar feriado", holidayGroups(holidays))}
       ${compactSection("subjects", "Matérias", "Adicionar matéria", subjectList(subjects))}
+      ${compactSection("schools", "Colégios", "Adicionar colégio", schoolList(ctx.state.schools ?? [], schoolsLinked))}
       <div class="settings-save">
-        <p class="muted" role="status" data-list-draft hidden>Salve os ajustes para gravar as alterações.</p>
-        <p class="form-error" role="alert" tabindex="-1" data-error></p>
+        <p class="muted" role="status" data-list-draft hidden>Alterações pendentes</p>
+        <p class="form-error" role="alert" tabindex="-1" data-error hidden></p>
         <div class="actions"><button class="btn primary" type="submit">Salvar ajustes</button></div>
       </div>
     </form>
     <section class="card settings-card settings-backup">
-      <div><h2>Cópia dos dados</h2><p class="muted">Exporte um arquivo JSON com os registros da agenda. Guarde a cópia em um local protegido.</p></div>
-      <a class="btn subtle" href="/api/export" download="agenda-sanders-backup.json">Exportar dados</a>
+      <div><h2>Cópia dos dados</h2><p class="muted">Use o Excel para consultar os registros em abas. Guarde o JSON como cópia completa dos dados da agenda.</p></div>
+      <div class="actions">
+        <button class="btn subtle" type="button" data-export-excel>Baixar Excel</button>
+        <a class="btn" href="/api/export" download="agenda-sanders-backup.json">Baixar JSON</a>
+      </div>
+      <p class="form-error" role="alert" data-error hidden></p>
     </section>
   `;
 
   const form = root.querySelector("form");
+  const backup = root.querySelector(".settings-backup");
+  const exportExcel = backup.querySelector("[data-export-excel]");
+  exportExcel.addEventListener("click", async () => {
+    exportExcel.disabled = true;
+    exportExcel.textContent = "Preparando…";
+    errors(backup);
+    try {
+      const { downloadAgendaExcel } = await import("./agenda-export.js");
+      await downloadAgendaExcel();
+    } catch (error) {
+      errors(backup, error instanceof TypeError ? "Tente baixar o Excel de novo em instantes." : error);
+    } finally {
+      exportExcel.textContent = "Baixar Excel";
+      exportExcel.disabled = false;
+    }
+  });
   const defaults = {
-    availability: () => availabilityRow({ day: 1, start: "08:00", end: "18:00" }),
+    availability: () => availabilityRow({ day: null, start: "08:00", end: "18:00" }),
     tariffs: () => tariffRow({ kind: "holiday", name: "", percent: 0 }),
   };
   const holidayList = form.querySelector('[data-compact-list="holidays"]');
   const subjectsPanel = form.querySelector('[data-compact-list="subjects"]');
   const holidayAdd = form.querySelector('[data-add-item="holidays"]');
   const subjectAdd = form.querySelector('[data-add-item="subjects"]');
+  const schoolsPanel = form.querySelector('[data-compact-list="schools"]');
+  const schoolAdd = form.querySelector('[data-add-item="schools"]');
   const draftNotice = form.querySelector("[data-list-draft]");
+  const markDraft = () => { draftNotice.hidden = false; };
 
   function updateHolidays(date) {
     const openYears = new Set([...holidayList.querySelectorAll("details[open]")].map((group) => group.dataset.year));
     if (date) openYears.add(date.slice(0, 4));
     holidayList.innerHTML = holidayGroups(holidays, openYears);
-    draftNotice.hidden = false;
+    markDraft();
     return date ? holidayList.querySelector('[data-holiday-edit="' + date + '"]') : holidayAdd;
   }
 
@@ -282,7 +337,7 @@ export function renderSettings(root, ctx) {
   function updateSubjects(name) {
     subjects.sort((a, b) => a.localeCompare(b, "pt-BR"));
     subjectsPanel.innerHTML = subjectList(subjects, true);
-    draftNotice.hidden = false;
+    markDraft();
     return name ? subjectsPanel.querySelector('[data-subject-edit="' + subjects.indexOf(name) + '"]') : subjectAdd;
   }
 
@@ -322,6 +377,21 @@ export function renderSettings(root, ctx) {
     if (edit) editSubject(Number(edit.dataset.subjectEdit));
   });
 
+  function updateSchools(id) {
+    if (!schoolsPanel.isConnected) return;
+    schoolsPanel.innerHTML = schoolList(ctx.state.schools ?? [], true);
+    return (id && schoolsPanel.querySelector(`[data-school-edit="${CSS.escape(id)}"]`)) || schoolAdd;
+  }
+
+  schoolAdd.addEventListener("click", () => openSchoolEditor(ctx, undefined, updateSchools));
+  schoolsPanel.addEventListener("click", (event) => {
+    const edit = event.target.closest("[data-school-edit]");
+    if (!edit) return;
+    const school = ctx.state.schools.find((item) => item.id === edit.dataset.schoolEdit);
+    if (school) openSchoolEditor(ctx, school, updateSchools);
+  });
+  if (schoolsLinked) requestAnimationFrame(() => schoolsPanel.closest("section")?.scrollIntoView({ block: "center" }));
+
   function showEmpty(key) {
     form.querySelector('[data-empty="' + key + '"]').hidden = settingRows(form, key).length > 0;
   }
@@ -335,16 +405,20 @@ export function renderSettings(root, ctx) {
       rows.insertAdjacentHTML("beforeend", defaults[key]());
       rows.lastElementChild.querySelector("input, select")?.focus();
       showEmpty(key);
+      markDraft();
     }
     if (button.dataset.remove) {
       const key = button.dataset.remove;
       button.closest("[data-setting-row]").remove();
       form.querySelector('[data-add="' + key + '"]').focus();
       showEmpty(key);
+      markDraft();
     }
   });
 
+  form.addEventListener("input", markDraft);
   form.addEventListener("change", (event) => {
+    markDraft();
     if (event.target.matches("[data-tariff-kind]")) {
       const window = event.target.closest("[data-setting-row]").querySelector("[data-time-window]");
       window.hidden = event.target.value !== "time";

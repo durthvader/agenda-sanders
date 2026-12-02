@@ -17,10 +17,13 @@
   },
   "dependencies": {
     "@fontsource-variable/manrope": "5.2.8",
-    "jspdf": "4.2.1"
+    "jspdf": "4.2.1",
+    "qrcode-generator": "2.0.4",
+    "write-excel-file": "4.1.1"
   },
   "devDependencies": {
     "playwright-core": "1.65.2",
+    "read-excel-file": "9.3.20",
     "wrangler": "4.170.0"
   }
 }

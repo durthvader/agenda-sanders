@@ -102,7 +102,8 @@ async function api(request, url, env) {
 
   if (url.pathname === '/api/login' && request.method === 'POST') {
     const { key } = await bodyOf(request);
-    if (typeof key !== 'string' || key.length < 32 || key.length > 256 || !sameValue(await hash(key.trim()), secret)) {
+    const trimmed = typeof key === 'string' ? key.trim() : '';
+    if (trimmed.length < 8 || key.length > 256 || !sameValue(await hash(trimmed), secret)) {
       return json({ message: 'Confira a chave de acesso e tente de novo.' }, 401);
     }
     const content = (nowSeconds() + sessionSeconds) + ':' + crypto.randomUUID();
@@ -141,6 +142,9 @@ async function api(request, url, env) {
     }
     const conflict = { message: 'A agenda foi atualizada em outra aba. Revise os dados e tente de novo.', code: 'OUTDATED' };
     if (snapshot.revision !== revision) return json(conflict, 409);
+    if (action === 'payment.add' || action === 'payment.addBatch') {
+      return json({ message: 'Marque a cobrança como enviada em Cobrar e registre o pagamento em Receber.' }, 409);
+    }
     const result = applyAction(snapshot.state, action, data);
     if (!await commitState(env.DB, snapshot, requestId)) return json(conflict, 409);
     return json({ state: snapshot.state, revision: revision + 1, result });

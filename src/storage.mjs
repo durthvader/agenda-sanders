@@ -1,6 +1,44 @@
 import { initialState, legacySubjectCatalog } from './domain.mjs';
 
-const collections = ['students', 'contacts', 'lessons', 'blocks', 'payments'];
+const collections = ['students', 'schools', 'contacts', 'lessons', 'blocks', 'payments', 'billingCharges'];
+
+function separateContactOwners(state) {
+  const contacts = new Map(state.contacts.map(contact => [contact.id, contact]));
+
+  function claimContact(id, studentId) {
+    const contact = contacts.get(id);
+    if (!contact || !studentId) return id;
+    contact.studentId ||= studentId;
+    if (contact.studentId === studentId) return id;
+
+    // Keep the same ID across reads until an ordinary write saves the copy.
+    const copyId = `legacy-contact:${encodeURIComponent(id)}:${encodeURIComponent(studentId)}`;
+    if (!contacts.has(copyId)) {
+      const copy = { ...contact, id: copyId, studentId };
+      contacts.set(copyId, copy);
+      state.contacts.push(copy);
+    }
+    return copyId;
+  }
+
+  for (const student of state.students) {
+    if (Array.isArray(student.contactIds)) {
+      student.contactIds = student.contactIds.map(id => claimContact(id, student.id));
+    }
+    if (student.financialContactId) {
+      student.financialContactId = claimContact(student.financialContactId, student.id);
+    }
+    if (student.contactTypes && typeof student.contactTypes === 'object') {
+      student.contactTypes = Object.fromEntries(Object.entries(student.contactTypes).map(([id, type]) =>
+        [claimContact(id, student.id), type]));
+    }
+  }
+  for (const lesson of state.lessons) {
+    if (lesson.payerContactId) {
+      lesson.payerContactId = claimContact(lesson.payerContactId, lesson.studentId);
+    }
+  }
+}
 
 export async function readState(db) {
   const { results } = await db.prepare(
@@ -23,6 +61,7 @@ export async function readState(db) {
   if (!records.has('settings/main') || !Array.isArray(state.settings.subjects)) {
     state.settings.subjects = legacySubjectCatalog(state.lessons);
   }
+  separateContactOwners(state);
   return { state, records, revision: results[0].revision, token: results[0].request_id };
 }
 

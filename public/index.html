@@ -15,7 +15,7 @@
   <section id="login" class="login" hidden>
     <div class="login-card">
       <div class="brand"><span class="brand-icon" aria-hidden="true"></span><span>Agenda Sanders</span></div>
-      <h1>Entre na sua agenda</h1>
+      <h1 tabindex="-1">Entre na sua agenda</h1>
       <p class="muted">Acesse seus horários, alunos e cobranças.</p>
       <form id="login-form" class="stack">
         <label class="field">Chave de acesso<input name="key" type="password" autocomplete="current-password" required></label>
@@ -24,8 +24,16 @@
       </form>
     </div>
   </section>
-  <div id="loading" class="loading" role="status">Abrindo a agenda…</div>
+  <section id="loading" class="loading">
+    <p role="status" data-loading-message>Abrindo a agenda…</p>
+    <div class="login-card startup-error" data-startup-error hidden>
+      <h1>Agenda indisponível</h1>
+      <p class="muted" data-startup-message role="alert"></p>
+      <button class="btn primary" type="button" data-retry-startup>Tentar novamente</button>
+    </div>
+  </section>
   <div id="app" class="shell" hidden>
+    <a class="skip-link" href="#view" data-skip-content>Ir para o conteúdo</a>
     <aside class="sidebar">
       <a href="#agenda" data-view="agenda" class="brand">
         <span class="brand-icon" aria-hidden="true"></span><span>Agenda Sanders<small>Aulas particulares</small></span>
@@ -33,9 +41,10 @@
       <nav class="nav" aria-label="Menu principal">
         <a href="#agenda" data-view="agenda" class="nav-link"><i class="glyph glyph-calendar" aria-hidden="true"></i>Agenda</a>
         <a href="#students" data-view="students" class="nav-link"><i class="glyph glyph-people" aria-hidden="true"></i>Alunos</a>
-        <a href="#pending" data-view="pending" class="nav-link"><i class="glyph glyph-time" aria-hidden="true"></i>Pendências <span class="nav-count" hidden></span></a>
-        <a href="#billing" data-view="billing" class="nav-link"><i class="glyph glyph-paper" aria-hidden="true"></i>Cobranças</a>
-        <a href="#insights" data-view="insights" class="nav-link"><i class="glyph glyph-chart" aria-hidden="true"></i>Indicadores</a>
+        <a href="#lessons" data-view="lessons" class="nav-link"><i class="glyph glyph-time" aria-hidden="true"></i>Aulas <span class="nav-count" aria-hidden="true" hidden></span></a>
+        <a href="#billing" data-view="billing" class="nav-link"><i class="glyph glyph-paper" aria-hidden="true"></i>Cobrar <span class="nav-count" aria-hidden="true" hidden></span></a>
+        <a href="#receipts" data-view="receipts" class="nav-link"><i class="glyph glyph-wallet" aria-hidden="true"></i>Receber <span class="nav-count" aria-hidden="true" hidden></span></a>
+        <a href="#insights" data-view="insights" class="nav-link"><i class="glyph glyph-chart" aria-hidden="true"></i>Resumo</a>
       </nav>
       <a href="#settings" data-view="settings" class="settings-link nav-link"><i class="glyph glyph-settings" aria-hidden="true"></i>Ajustes</a>
       <div class="profile">
@@ -46,14 +55,19 @@
     </aside>
     <div class="workspace">
       <header class="topbar">
-        <a href="#agenda" data-view="agenda" class="brand mobile-brand"><span class="brand-icon" aria-hidden="true"></span>Agenda Sanders</a>
-        <time class="header-date"></time>
-        <div class="mobile-actions">
-          <a href="#settings" data-view="settings" class="icon-btn" aria-label="Ajustes"><i class="glyph glyph-settings" aria-hidden="true"></i></a>
-          <button type="button" data-logout class="logout-link">Sair</button>
+        <div class="topbar-inner">
+          <div class="topbar-heading">
+            <a href="#agenda" data-view="agenda" class="mobile-brand" aria-label="Abrir agenda"><span class="brand-icon" aria-hidden="true"></span></a>
+            <h1 id="view-title" class="topbar-title" tabindex="-1">Agenda</h1>
+          </div>
+          <time class="header-date"></time>
+          <div class="mobile-actions">
+            <a href="#settings" data-view="settings" class="icon-btn" aria-label="Ajustes"><i class="glyph glyph-settings" aria-hidden="true"></i></a>
+            <button type="button" data-logout class="logout-link">Sair</button>
+          </div>
         </div>
       </header>
-      <main id="view" class="workspace-main"></main>
+      <main id="view" class="workspace-main" tabindex="-1" aria-labelledby="view-title"></main>
     </div>
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>

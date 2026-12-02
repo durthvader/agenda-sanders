@@ -23,6 +23,11 @@ const columns = { charge: 132, paid: 161, balance: 190 };
 
 let libraryPromise;
 
+export function billingItemStatus(item) {
+  if (item.status === "rescheduled" && item.chargeCents > 0) return "Taxa de remarcação";
+  return statusLabels[item.status];
+}
+
 export function loadBillingPdf() {
   if (globalThis.jspdf?.jsPDF) return Promise.resolve(globalThis.jspdf.jsPDF);
 
@@ -72,6 +77,23 @@ function performedMinutes(item) {
   return item.status === "completed" && Number.isInteger(minutes) && minutes > 0 ? minutes : 0;
 }
 
+function drawPixQr(doc, qr, x, y, width) {
+  const quietZone = 4;
+  const unit = width / (qr.size + 2 * quietZone);
+  doc.setFillColor(255);
+  doc.rect(x, y, width, width, "F");
+  doc.setFillColor(0);
+  // Draw each dark run as one rectangle and keep a four-module white margin.
+  for (let row = 0; row < qr.size; row += 1) {
+    let start = 0;
+    for (let col = 0; col <= qr.size; col += 1) {
+      if (col < qr.size && qr.isDark(row, col)) continue;
+      if (col > start) doc.rect(x + (start + quietZone) * unit, y + (row + quietZone) * unit, (col - start) * unit, unit, "F");
+      start = col + 1;
+    }
+  }
+}
+
 export function billingReportSummary(items) {
   const students = new Map();
   let periodStart;
@@ -98,7 +120,7 @@ export function billingReportSummary(items) {
     completedCount, minutes, chargeCents, paidCents, balanceCents };
 }
 
-export function createBillingPdf(JsPDF, { payer, issuedOn, items }) {
+export function createBillingPdf(JsPDF, { payer, issuedOn, items, pix }) {
   const doc = new JsPDF({ unit: "mm", format: "a4", compress: true });
   const summary = billingReportSummary(items);
   const multipleStudents = summary.students.length > 1;
@@ -195,6 +217,30 @@ export function createBillingPdf(JsPDF, { payer, issuedOn, items }) {
     return y + height;
   }
 
+  function pixPayment(y) {
+    const qrSize = 38;
+    const textWidth = pix.qr ? width - qrSize - 12 : width - 4;
+    typography(14, color.greenDark, "bold", "times");
+    doc.text("Pague com Pix", page.left, y + 5);
+    let line = y + 11;
+    if (pix.qr) {
+      typography(9.5, color.muted);
+      doc.text("Escaneie o QR Code no app do banco.", page.left, line);
+      line += 7;
+      drawPixQr(doc, pix.qr, page.right - qrSize, y, qrSize);
+    }
+    typography(9.5, color.muted);
+    doc.text("Chave Pix", page.left, line);
+    typography(11, color.ink, "bold");
+    const key = doc.splitTextToSize(pix.key, textWidth);
+    doc.text(key, page.left, line + 5.1, { lineHeightFactor: 1.16 });
+    line += 5 + key.length * 4.6;
+    typography(9.5, color.muted);
+    const receiver = doc.splitTextToSize("Recebedor · " + pix.name, textWidth);
+    doc.text(receiver, page.left, line, { lineHeightFactor: 1.2 });
+    return Math.max(pix.qr ? y + qrSize : y, line + (receiver.length - 1) * 4.1 + 2);
+  }
+
   function tableHeader(y) {
     doc.setFillColor(color.paper);
     doc.roundedRect(page.left, y, width, 8.6, 1.45, 1.45, "F");
@@ -221,7 +267,8 @@ export function createBillingPdf(JsPDF, { payer, issuedOn, items }) {
     }
 
     const contextEnd = contextBlock(63);
-    const paymentEnd = paymentSummary(contextEnd + 5);
+    const amountEnd = paymentSummary(contextEnd + 5);
+    const paymentEnd = summary.balanceCents > 0 && pix?.key ? pixPayment(amountEnd + 6) : amountEnd;
     typography(14, color.ink, "bold", "times");
     doc.text("Aulas e valores", page.left, paymentEnd + 10);
     typography(9.4, color.muted);
@@ -247,7 +294,7 @@ export function createBillingPdf(JsPDF, { payer, issuedOn, items }) {
     typography(10.75, color.ink, "bold");
     const subject = doc.splitTextToSize(cleanLabel(item.subject) || "Matéria sem registro", 80);
     typography(9.25, color.muted);
-    const parts = [pdfDate(item.date) + (item.time ? " às " + item.time : ""), statusLabels[item.status]];
+    const parts = [pdfDate(item.date) + (item.time ? " às " + item.time : ""), billingItemStatus(item)];
     const minutes = performedMinutes(item);
     if (minutes) parts.push(timeLabel(minutes));
     const detail = doc.splitTextToSize(parts.filter(Boolean).join("  ·  "), 80);

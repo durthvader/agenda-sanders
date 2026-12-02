@@ -1,0 +1,188 @@
+.card.insight-trend {
+  padding: 1.25rem;
+}
+
+.insight-trend-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: .65rem 1rem;
+}
+
+.insight-trend-head p {
+  margin-top: .23rem;
+  color: var(--muted);
+  font-size: .85rem;
+}
+
+.insight-trend-modes button:hover {
+  color: var(--accent-dark);
+}
+
+.insight-trend-chart {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-rows: 10.75rem auto;
+  column-gap: .65rem;
+  row-gap: .65rem;
+  margin-top: 1.45rem;
+}
+
+.insight-trend-y,
+.insight-trend-x {
+  color: var(--muted);
+  font-size: .75rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.insight-trend-y {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  margin-block: -.375rem;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.insight-trend-x {
+  grid-column: 2;
+  display: flex;
+  min-height: .75rem;
+}
+
+.insight-trend-x div {
+  flex: 1 1 0;
+  position: relative;
+}
+
+.insight-trend-x span {
+  position: absolute;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.insight-trend-x div:first-child:not(:only-child) span {
+  inset-inline-start: max(50%, 1.15rem);
+}
+
+.insight-trend-x div:last-child:not(:only-child) span {
+  inset-inline-start: min(50%, 100% - 1.15rem);
+}
+
+.insight-trend-plot {
+  position: relative;
+  min-width: 0;
+}
+
+.insight-trend-plot svg,
+.insight-trend-targets {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.insight-trend-plot svg {
+  overflow: visible;
+}
+
+.insight-trend-gridline {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.insight-trend-area {
+  fill: var(--accent-soft);
+  opacity: .65;
+}
+
+.insight-trend-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.insight-trend-guide {
+  stroke: var(--control-line);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.insight-trend-dot {
+  stroke: var(--accent);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+.insight-trend-dot[data-selected] {
+  stroke: var(--accent-dark);
+  stroke-width: 9;
+}
+
+.insight-trend-targets {
+  display: flex;
+}
+
+.insight-trend-targets > button {
+  flex: 1 1 0;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.insight-trend-targets > button:hover {
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
+}
+
+.insight-trend-targets > button:focus-visible {
+  z-index: 1;
+  outline-offset: -2px;
+}
+
+.insight-trend-reading {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .15rem .75rem;
+  border-top: 1px solid var(--line);
+  margin-top: 1rem;
+  padding-top: .65rem;
+  color: var(--muted);
+  font-size: .85rem;
+}
+
+.insight-trend-reading strong {
+  color: var(--accent-dark);
+  font-variant-numeric: tabular-nums;
+}
+
+.insight-trend-empty {
+  display: grid;
+  place-content: center;
+  min-height: 9.25rem;
+  margin-top: .9rem;
+  padding: 1rem;
+  border-radius: .65rem;
+  background: var(--canvas);
+  color: var(--muted);
+  text-align: center;
+  font-size: .9rem;
+}
+
+@media (max-width: 620px) {
+  .card.insight-trend {
+    padding: .95rem;
+  }
+
+  .insight-trend-chart {
+    grid-template-rows: 9.25rem auto;
+    column-gap: .45rem;
+  }
+}

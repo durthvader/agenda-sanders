@@ -1,20 +1,44 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
-import { chromium, devices } from 'playwright-core';
+import { chromium, devices, webkit } from 'playwright-core';
+import readExcelFile from 'read-excel-file/node';
 import { addDays, localDateTime, moneyInput, valueCents } from '../public/modules/ui.js';
 
-const browserKey = 'fixture-agenda-sanders-chrome-2026-only';
+const browserKey = 'ChaveTeste!26';
+const browserChannel = process.env.AGENDA_BROWSER_CHANNEL || 'chrome';
+const iphoneProfile = process.env.AGENDA_IPHONE_PROFILE || 'iPhone 13';
+assert(Object.hasOwn(devices, iphoneProfile), 'Perfil do Playwright desconhecido: ' + iphoneProfile);
 const persist = await mkdtemp(join(tmpdir(), 'agenda-mobile-'));
 const envFile = join(persist, 'test.vars');
 await writeFile(envFile, 'AGENDA_KEY_HASH=' + createHash('sha256').update(browserKey).digest('hex') + '\n');
 const report = resolve('test-results');
 await mkdir(report, { recursive: true });
+
+async function seedLegacyPayments(payments) {
+  const folder = join(persist, 'v3', 'd1', 'miniflare-D1DatabaseObject');
+  const files = (await readdir(folder)).filter(name => /^[a-f0-9]{64}\.sqlite$/.test(name));
+  assert.equal(files.length, 1);
+  const db = new DatabaseSync(join(folder, files[0]));
+  try {
+    db.exec('PRAGMA busy_timeout=5000; BEGIN IMMEDIATE');
+    const insert = db.prepare("INSERT INTO agenda_records (collection, id, body) VALUES ('payments', ?, ?)");
+    for (const details of payments) {
+      const id = randomUUID();
+      insert.run(id, JSON.stringify({ id, ...details }));
+    }
+    db.prepare("UPDATE agenda_metadata SET revision=revision+1, write_token=?, request_id='' WHERE id=1").run(randomUUID());
+    db.exec('COMMIT');
+  } finally {
+    db.close();
+  }
+}
 
 function wrangler(args, log) {
   const child = spawn(process.execPath, [resolve('node_modules/wrangler/bin/wrangler.js'), ...args], {
@@ -48,13 +72,28 @@ try {
   assert.equal((await fetch(origin + '/api/export')).status, 401);
   assert.equal((await fetch(origin + '/api/login', { method: 'POST', headers: { Origin: 'https://example.invalid' } })).status, 403);
 
-  browser = await chromium.launch({ channel: process.env.AGENDA_BROWSER_CHANNEL || 'chrome', headless: true });
-  const context = await browser.newContext({ ...devices['iPhone 13'], baseURL: origin, locale: 'pt-BR', acceptDownloads: true });
+  browser = browserChannel === 'webkit'
+    ? await webkit.launch({ headless: true })
+    : await chromium.launch({ channel: browserChannel, headless: true });
+  const context = await browser.newContext({ ...devices[iphoneProfile], baseURL: origin, locale: 'pt-BR', acceptDownloads: true });
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        async writeText(number) {
+          window.copiedPhoneForTest = number;
+        }
+      }
+    });
+  });
   const page = await context.newPage();
   const failures = [];
   page.on('pageerror', (error) => failures.push(error.message));
   const main = page.locator('#view');
-  const nav = (name) => page.getByRole('link', { name, exact: true });
+  const viewTitle = page.locator('#view-title');
+  const waitForView = (name) => page.getByRole('heading', { level: 1, name, exact: true }).waitFor();
+  const nav = (name) => page.getByRole('navigation', { name: 'Menu principal', exact: true }).getByRole('link', { name, exact: true });
+  const settingsNav = page.locator('.mobile-actions [data-view="settings"]');
+  const schools = main.locator('[data-compact-list="schools"]');
   const dialog = page.locator('dialog[open]');
   const submit = async () => {
     await dialog.locator('button[type="submit"]').click();
@@ -66,59 +105,190 @@ try {
   };
   const fill = (name, value) => dialog.locator('[name="' + name + '"]').fill(value);
   const apiState = async () => (await (await context.request.get('/api/state')).json());
+  const headers = { Origin: origin };
+  const writeAction = async (action, data) => {
+    const { revision } = await apiState();
+    const response = await context.request.post('/api/actions', { headers, data: { action, data, revision, requestId: randomUUID() } });
+    assert.equal(response.status(), 200);
+    return (await response.json()).result;
+  };
+  const phoneActions = page.locator('[data-phone-actions]:popover-open');
+  const verifyPhoneActions = async (button, internationalNumber) => {
+    await button.click();
+    await phoneActions.waitFor();
+    assert.equal(await phoneActions.getByRole('link', { name: 'Ligar', exact: true }).getAttribute('href'), 'tel:+' + internationalNumber);
+    assert.equal(await phoneActions.getByRole('link', { name: 'Abrir WhatsApp', exact: true }).getAttribute('href'), 'https://wa.me/' + internationalNumber);
+  };
+  const dismissPhoneActions = async () => {
+    await page.keyboard.press('Escape');
+    await phoneActions.waitFor({ state: 'hidden' });
+  };
 
+  await page.route('**/api/state', route => route.abort(), { times: 1 });
   await page.goto(origin);
+  await page.getByRole('heading', { name: 'Agenda indisponível', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Tentar novamente', exact: true }).click();
   await page.getByRole('heading', { name: 'Entre na sua agenda' }).waitFor();
   await page.locator('#login input').fill('invalid-fixture-agenda-sanders-chrome');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await page.getByText('Confira a chave de acesso e tente de novo.').waitFor();
   await page.locator('#login input').fill(browserKey);
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
-  await main.getByRole('heading', { name: 'Agenda', exact: true }).waitFor();
+  await waitForView('Agenda');
+  assert.equal(await viewTitle.innerText(), 'Agenda');
+  assert.equal(await main.locator('h1').count(), 0);
+  assert.equal(await page.getByRole('navigation', { name: 'Menu principal' }).getByRole('link').count(), 6);
+  const initialHash = new URL(page.url()).hash;
+  await page.locator('[data-skip-content]').press('Enter');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'view');
+  assert.equal(new URL(page.url()).hash, initialHash);
+
+  const toolbar = main.locator('.agenda-calendar .agenda-toolbar');
+  const createActions = main.locator('.page-actions.page-create-actions');
+  const newLesson = createActions.getByRole('button', { name: 'Nova aula', exact: true });
+  const moreActions = createActions.locator('[data-agenda-more]');
+  const monthGrid = main.locator('.agenda-month-grid');
+  const monthDay = (date) => monthGrid.locator('[data-day="' + date + '"]');
+  const monthDayCount = (date) => monthDay(date).locator('.agenda-month-count-number');
+  await monthGrid.waitFor();
+  for (const previousView of ['day', 'week']) {
+    await page.evaluate((view) => localStorage.setItem('agenda-sanders.agenda-view', view), previousView);
+    await page.reload();
+    await monthGrid.waitFor();
+    assert.equal(await toolbar.locator('[data-mode]').count(), 0);
+    assert.equal(await main.locator('.agenda-week-strip').count(), 0);
+  }
+  const lessonActionBox = await newLesson.boundingBox();
+  const moreActionBox = await moreActions.boundingBox();
+  assert(lessonActionBox && moreActionBox);
+  assert.equal(await main.locator('.agenda-calendar :is([data-new-lesson], [data-agenda-more])').count(), 0);
+  assert(moreActionBox.x + moreActionBox.width <= lessonActionBox.x);
+
+  assert.equal(await nav('Colégios').count(), 0);
+  await settingsNav.click();
+  await waitForView('Ajustes');
+  await main.getByRole('heading', { name: 'Colégios', exact: true }).waitFor();
+  const draftPix = main.locator('[name="pixKey"]');
+  await draftPix.fill('rascunho@example.invalid');
+  await main.getByRole('button', { name: 'Adicionar colégio', exact: true }).click();
+  await fill('name', 'Colégio Horizonte');
+  await submit();
+  await schools.getByText('Colégio Horizonte', { exact: true }).waitFor();
+  assert.equal(await draftPix.inputValue(), 'rascunho@example.invalid');
+  await draftPix.clear();
+  const [school] = (await apiState()).state.schools;
+  assert.equal(school.name, 'Colégio Horizonte');
 
   await nav('Alunos').click();
-  await main.getByRole('button', { name: 'Novo aluno', exact: true }).click();
+  await waitForView('Alunos');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'view-title');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Alunos');
+  assert.equal(await main.getByRole('button', { name: 'Contatos', exact: true }).count(), 0);
+  const newStudent = createActions.getByRole('button', { name: 'Novo aluno', exact: true });
+  const studentActionBox = await newStudent.boundingBox();
+  assert(studentActionBox);
+  assert.deepEqual(studentActionBox, lessonActionBox);
+  const studentStatus = main.locator('.section-tabs.student-status-tabs');
+  const statusBox = await studentStatus.boundingBox();
+  assert(statusBox && statusBox.y >= studentActionBox.y + studentActionBox.height);
+  const studentSearch = main.locator('[data-find-student]');
+  assert((await studentSearch.getAttribute('placeholder'))?.trim());
+  assert.equal(await main.getByText('Buscar aluno', { exact: true }).first().isVisible(), false);
+  const beforeStudentDraft = (await apiState()).revision;
+  await newStudent.click();
   assert.equal(await dialog.locator('[name="subject"]').count(), 0);
   assert.equal(await dialog.locator('[name="duration"]').inputValue(), '90');
   assert.equal(valueCents(moneyInput(9999)), 9999);
+  await fill('name', 'Ana Rascunho');
+  await page.touchscreen.tap(4, 4);
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal((await apiState()).revision, beforeStudentDraft);
+  await newStudent.click();
+  assert.equal(await dialog.locator('[name="name"]').inputValue(), '');
   await fill('name', 'Ana Exemplo');
-  await fill('phone', '00000000000');
-  await fill('address', 'Rua do Teste, 100');
+  const studentPhone = '(85) 91234-0000';
+  const payerPhone = '85912340001';
+  const updatedContactPhone = '85912340002';
+  await fill('phone', studentPhone);
+  const studentPhoneButton = dialog.getByRole('button', { name: 'Ações para o telefone ' + studentPhone, exact: true });
+  await verifyPhoneActions(studentPhoneButton, '5585912340000');
+  await dismissPhoneActions();
+  assert.equal(await dialog.locator('[name="phone"]').inputValue(), studentPhone);
+  const studentAddress = 'Rua do Teste, 100';
+  await fill('address', studentAddress);
+  await dialog.getByLabel('Colégio', { exact: true }).selectOption({ label: school.name });
   await dialog.getByLabel('Valor padrão por hora em R$', { exact: true }).fill('120,00');
   const addContact = async (name, type) => {
     await dialog.getByText('Cadastrar contato', { exact: true }).click();
     await fill('newContactName', name);
-    await fill('newContactPhone', '00000000000');
-    await dialog.locator('[data-save-contact]').click();
+    await fill('newContactPhone', payerPhone);
+    await dialog.locator('[name="newContactPhone"]').press('Enter');
     const card = dialog.locator('[data-linked-contact]').filter({ hasText: name });
     await card.locator('[data-contact-type]').selectOption(type);
     return card;
   };
   const payer = await addContact('João Exemplo', 'pai');
   const other = await addContact('Luiza Exemplo', 'mae');
-  const payerId = await payer.getAttribute('data-linked-contact');
-  const otherId = await other.getAttribute('data-linked-contact');
+  const draftOtherId = await other.getAttribute('data-linked-contact');
   await other.locator('[name="financialContactId"]').check();
   await payer.locator('[name="financialContactId"]').check();
   assert.equal(await other.locator('[name="financialContactId"]').isChecked(), false);
   await other.locator('[data-edit-contact]').click();
   const contactEditor = page.getByRole('dialog', { name: 'Editar contato' });
   await contactEditor.locator('[name="name"]').fill('Maria Exemplo');
-  await contactEditor.locator('[name="phone"]').fill('00000000001');
-  await contactEditor.getByRole('button', { name: 'Salvar contato', exact: true }).click();
+  await contactEditor.locator('[name="phone"]').fill(updatedContactPhone);
+  await verifyPhoneActions(contactEditor.getByRole('button', { name: 'Ações para o telefone ' + updatedContactPhone, exact: true }), '5585912340002');
+  await dismissPhoneActions();
+  assert.equal(await contactEditor.locator('[name="phone"]').inputValue(), updatedContactPhone);
+  await contactEditor.getByRole('button', { name: 'Atualizar na ficha', exact: true }).click();
   await contactEditor.waitFor({ state: 'hidden' });
-  const updatedContact = dialog.locator('[data-linked-contact="' + otherId + '"]');
+  const updatedContact = dialog.locator('[data-linked-contact="' + draftOtherId + '"]');
   assert.match(await updatedContact.innerText(), /Maria Exemplo/);
-  assert.match(await updatedContact.innerText(), /00000000001/);
+  await updatedContact.getByText(updatedContactPhone, { exact: true }).waitFor();
   assert.equal(await updatedContact.locator('[data-contact-type]').inputValue(), 'mae');
   assert.equal(await payer.locator('[name="financialContactId"]').isChecked(), true);
-  assert.ok(payerId);
+  assert.equal((await apiState()).state.contacts.length, 0);
   await submit();
   await main.getByText('Ana Exemplo', { exact: true }).waitFor();
-  const studentId = (await apiState()).state.students[0].id;
-  assert.equal((await apiState()).state.students[0].financialContactId, payerId);
-  assert.deepEqual((await apiState()).state.students[0].contactIds, [payerId, otherId]);
-  assert.deepEqual((await apiState()).state.students[0].contactTypes, { [payerId]: 'pai', [otherId]: 'mae' });
+  const { students: [ana], contacts: firstContacts } = (await apiState()).state;
+  const studentId = ana.id;
+  const payerId = ana.financialContactId;
+  const otherId = firstContacts.find(contact => contact.name === 'Maria Exemplo').id;
+  assert.ok(payerId);
+  assert.equal(ana.schoolId, school.id);
+  assert(firstContacts.every(contact => contact.studentId === studentId));
+  assert.deepEqual(ana.contactIds, [payerId, otherId]);
+  assert.deepEqual(ana.contactTypes, { [payerId]: 'pai', [otherId]: 'mae' });
+  await main.getByRole('button', { name: 'Ana Exemplo', exact: true }).click();
+  assert.match(await dialog.innerText(), /Maria Exemplo · Mãe/);
+  assert.match(await dialog.innerText(), /Responsável financeiro\s+João Exemplo/);
+  await dialog.getByText(school.name, { exact: true }).waitFor();
+  const savedPhoneNumber = dialog.locator('[data-phone-number]').filter({ hasText: studentPhone });
+  await verifyPhoneActions(savedPhoneNumber, '5585912340000');
+  await phoneActions.getByRole('button', { name: 'Copiar número', exact: true }).click();
+  await page.waitForFunction(number => window.copiedPhoneForTest === number, studentPhone);
+  if (await phoneActions.count()) await dismissPhoneActions();
+  await verifyPhoneActions(dialog.locator('[data-phone-number]').filter({ hasText: updatedContactPhone }), '5585912340002');
+  await dialog.getByRole('heading', { name: 'Ana Exemplo', exact: true }).tap();
+  await phoneActions.waitFor({ state: 'hidden' });
+  assert.equal(await dialog.count(), 1);
+  await verifyPhoneActions(savedPhoneNumber, '5585912340000');
+  await page.touchscreen.tap(4, 4);
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal(new URL(page.url()).hash, '#students');
+
+  await settingsNav.click();
+  await schools.locator('summary').click();
+  await schools.getByRole('button', { name: 'Editar Colégio Horizonte', exact: true }).click();
+  await fill('name', 'Colégio Horizonte de Fortaleza');
+  await submit();
+  await page.reload();
+  await schools.locator('summary').click();
+  await schools.getByText('Colégio Horizonte de Fortaleza', { exact: true }).waitFor();
+  await nav('Alunos').click();
+  await main.getByRole('button', { name: 'Ana Exemplo', exact: true }).click();
+  await dialog.getByText('Colégio Horizonte de Fortaleza', { exact: true }).waitFor();
+  await dialog.getByRole('button', { name: 'Fechar', exact: true }).click();
 
   const { date: today } = localDateTime('America/Fortaleza');
   const past = addDays(today, -3);
@@ -132,11 +302,23 @@ try {
   assert.equal(await dialog.locator('[name="subject"]').inputValue(), '');
   assert.equal(await dialog.locator('[name="duration"]').inputValue(), '90');
   assert.equal(await dialog.getByLabel('Valor por hora em R$', { exact: true }).inputValue(), '120,00');
+  const lessonLocation = dialog.locator('[name="location"]');
+  const lessonAddress = dialog.locator('[name="address"]');
+  assert.equal(await lessonLocation.inputValue(), 'presencial');
+  assert.equal(await lessonAddress.inputValue(), studentAddress);
+  const alternateAddress = 'Rua da Aula Avulsa, 32';
+  await fill('address', alternateAddress);
+  await lessonLocation.selectOption('online');
+  assert.equal(await lessonAddress.isVisible(), false);
+  await lessonLocation.selectOption('presencial');
+  assert.equal(await lessonAddress.inputValue(), alternateAddress);
   await fill('date', past);
   await fill('time', '09:00');
   await submit();
   await openNewLesson();
+  assert.equal(await lessonAddress.inputValue(), studentAddress);
   await dialog.locator('[name="subject"]').selectOption('Português');
+  await lessonLocation.selectOption('online');
   await fill('date', past);
   await fill('time', '11:00');
   await submit();
@@ -152,30 +334,308 @@ try {
   assert.equal(lesson('09:00').subject, '');
   assert.equal(lesson('11:00').subject, 'Português');
   assert.equal(lesson('13:00').subject, 'História da arte');
-  const weekDay = (date) => main.locator('[data-day="' + date + '"]');
-  assert.equal(await weekDay(past).locator('.agenda-week-count').innerText(), '3');
-  assert.match(await weekDay(past).getAttribute('aria-label'), /, 3 aulas$/);
+  assert.equal(lesson('09:00').address, alternateAddress);
+  assert.equal(lesson('11:00').location, 'online');
+  assert.equal(lesson('11:00').address, '');
+  assert.equal(lesson('13:00').address, studentAddress);
+  assert.equal((await apiState()).state.students[0].address, studentAddress);
+  const dateTrigger = toolbar.locator('[data-date-trigger]');
+  const datePicker = main.locator('#agenda-jump-panel');
+  const pickerYear = datePicker.locator('[data-jump-year-label]');
+  const pickerYearArrow = (direction) => datePicker.locator('[data-jump-year="' + direction + '"]');
+  const pickerMonth = (value) => datePicker.locator('[data-jump-month="' + value + '"]');
+  const selectedDate = () => monthGrid.locator('[data-day][aria-pressed="true"]').getAttribute('data-day');
+  const jumpToDate = async (value) => {
+    await dateTrigger.click();
+    await datePicker.waitFor();
+    const targetYear = Number(value.slice(0, 4));
+    let shownYear = Number(await pickerYear.innerText());
+    while (shownYear !== targetYear) {
+      const direction = Math.sign(targetYear - shownYear);
+      await pickerYearArrow(direction).click();
+      const previousYear = shownYear;
+      shownYear = Number(await pickerYear.innerText());
+      assert.equal(shownYear, previousYear + direction);
+    }
+    await pickerMonth(value.slice(0, 7)).click();
+    await datePicker.waitFor({ state: 'hidden' });
+    if (await selectedDate() !== value) await monthDay(value).click();
+  };
+  const month = past.slice(0, 7);
+  const [monthYear, monthNumber] = month.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(monthYear, monthNumber, 0)).getUTCDate();
+  const monthDates = Array.from({ length: lastDay }, (_, index) => month + '-' + String(index + 1).padStart(2, '0'));
+  const nextMonth = addDays(monthDates.at(-1), 1).slice(0, 7);
+  assert.equal(await monthGrid.locator('.agenda-month-weekday').count(), 7);
+  const visibleDates = await monthGrid.locator('.agenda-month-day').evaluateAll((days) => days.map(({ dataset }) => dataset.day));
+  assert.equal(visibleDates.length % 7, 0);
+  assert.equal(new Date(visibleDates[0] + 'T12:00:00Z').getUTCDay(), 1);
+  assert.deepEqual(visibleDates.filter((date) => date.startsWith(month + '-')), monthDates);
+  assert.match(await monthDay(past).getAttribute('aria-label'), /, 3 aulas$/);
+  assert.equal(await monthDayCount(past).innerText(), '3');
 
-  await page.locator('.nav [data-view="pending"]').click();
-  await main.getByRole('heading', { name: 'Aulas pendentes' }).waitFor();
-  await main.locator('[data-confirm="' + lesson('09:00').id + '"]').click();
-  await dialog.locator('[name="subject"]').selectOption('Matemática');
+  await main.locator('[data-shift="1"]').click();
+  assert.equal((await selectedDate()).slice(0, 7), nextMonth);
+  await main.locator('[data-shift="-1"]').click();
+  assert.equal((await selectedDate()).slice(0, 7), month);
+  await monthDay(monthDates.find((date) => date !== past)).click();
+  await main.locator('.agenda-day-panel .agenda-day-empty').waitFor();
+  await monthDay(past).click();
+  assert.equal(await monthDay(past).getAttribute('aria-pressed'), 'true');
+  assert.equal(await monthGrid.locator('[data-day][tabindex="0"]').count(), 1);
+  const followingDay = addDays(past, 1);
+  await monthDay(past).press('ArrowRight');
+  assert.equal(await monthDay(followingDay).getAttribute('aria-pressed'), 'true');
+  await monthDay(followingDay).press('ArrowLeft');
+  assert.equal(await monthDay(past).getAttribute('aria-pressed'), 'true');
+  assert.equal(await main.locator('.agenda-day-panel [data-lesson]').count(), 3);
+
+  await dateTrigger.tap();
+  await datePicker.waitFor();
+  assert.equal(await pickerMonth(month).getAttribute('aria-pressed'), 'true');
+  await pickerMonth(month).tap();
+  await datePicker.waitFor({ state: 'hidden' });
+  assert.equal(await selectedDate(), past);
+  assert.equal(await dateTrigger.evaluate(trigger => trigger === document.activeElement), true);
+
+  const boundaryDecember = monthYear + '-12-18';
+  const boundaryJanuary = (monthYear + 1) + '-01';
+  await jumpToDate(boundaryDecember);
+  await dateTrigger.tap();
+  await datePicker.waitFor();
+  assert.equal(await datePicker.locator('[data-jump-month]:visible').count(), 12);
+  assert.equal(await pickerYear.innerText(), String(monthYear));
+  await pickerYearArrow(1).tap();
+  assert.equal(await pickerYear.innerText(), String(monthYear + 1));
+  assert.equal(await selectedDate(), boundaryDecember);
+  await pickerMonth(boundaryJanuary).tap();
+  await datePicker.waitFor({ state: 'hidden' });
+  assert.equal(await selectedDate(), today.startsWith(boundaryJanuary + '-') ? today : boundaryJanuary + '-01');
+  assert.equal(await dateTrigger.evaluate(trigger => trigger === document.activeElement), true);
+  await jumpToDate(past);
+
+  const firstLessonCard = main.locator('.agenda-day-panel .agenda-event')
+    .filter({ has: page.locator('[data-lesson="' + lesson('09:00').id + '"]') });
+  const firstLessonButton = firstLessonCard.locator('[data-lesson]');
+  const lessonTime = firstLessonCard.locator('.agenda-event-time strong');
+  const lessonDetails = page.getByRole('dialog', { name: 'Ana Exemplo', exact: true });
+  await lessonTime.scrollIntoViewIfNeeded();
+  const timeBounds = await lessonTime.boundingBox();
+  await page.touchscreen.tap(timeBounds.x + timeBounds.width / 2, timeBounds.y + timeBounds.height / 2);
+  await lessonDetails.waitFor();
+  await lessonDetails.getByRole('heading', { name: 'Ana Exemplo', exact: true }).tap();
+  assert.equal(await lessonDetails.isVisible(), true);
+  await page.touchscreen.tap(4, 4);
+  await lessonDetails.waitFor({ state: 'hidden' });
+
+  await firstLessonButton.press('Enter');
+  await lessonDetails.waitFor();
+  await page.keyboard.press('Escape');
+  await lessonDetails.waitFor({ state: 'hidden' });
+  assert.equal(await firstLessonButton.evaluate(button => button === document.activeElement), true);
+
+  const tapMapLink = async (mapLink) => {
+    await mapLink.evaluate(link => {
+      link.addEventListener('click', event => {
+        event.preventDefault();
+        link.dataset.testMapTapped = 'true';
+      }, { once: true });
+    });
+    await mapLink.tap();
+    assert.equal(await mapLink.getAttribute('data-test-map-tapped'), 'true');
+  };
+  const mapLink = firstLessonCard.getByRole('link', { name: 'Ver no mapa', exact: true });
+  const mapHref = await mapLink.getAttribute('href');
+  assert.equal(new URL(mapHref).searchParams.get('query'), alternateAddress);
+  await tapMapLink(mapLink);
+  assert.equal(await lessonDetails.count(), 0);
+
+  await firstLessonButton.tap();
+  const addressLink = lessonDetails.locator('a.agenda-address');
+  assert.equal((await addressLink.innerText()).trim(), alternateAddress);
+  assert.equal(await addressLink.getAttribute('href'), mapHref);
+  await tapMapLink(addressLink);
+  assert.equal(await lessonDetails.isVisible(), true);
+  await page.keyboard.press('Escape');
+  await lessonDetails.waitFor({ state: 'hidden' });
+
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  assert.equal(await main.getByRole('button', { name: /^(Nova aula|Adicionar aula)$/ }).count(), 1);
+  await newLesson.click();
+  assert.equal(await dialog.locator('[name="date"]').inputValue(), past);
+  await dialog.getByRole('button', { name: 'Fechar', exact: true }).click();
+
+  await dateTrigger.press('Enter');
+  await datePicker.waitFor();
+  await pickerMonth(month).focus();
+  await page.keyboard.press('Escape');
+  await datePicker.waitFor({ state: 'hidden' });
+  assert.equal(await dateTrigger.evaluate(trigger => trigger === document.activeElement), true);
+
+  await dateTrigger.tap();
+  await datePicker.waitFor();
+  await page.touchscreen.tap(4, 4);
+  await datePicker.waitFor({ state: 'hidden' });
+  assert.equal(await selectedDate(), past);
+
+  const createBlock = main.getByRole('button', { name: 'Bloquear horário', exact: true });
+  await moreActions.press('Enter');
+  await createBlock.waitFor();
+  await createBlock.press('Enter');
+  await dialog.getByRole('heading', { name: 'Bloquear horário', exact: true }).waitFor();
+  assert.equal(await dialog.locator('[name="date"]').inputValue(), past);
+  await dialog.getByRole('button', { name: 'Fechar', exact: true }).click();
+  await createBlock.waitFor({ state: 'hidden' });
+  assert.equal(await moreActions.evaluate(trigger => trigger === document.activeElement), true);
+
+  const weekday = new Date(today + 'T12:00:00Z').getUTCDay();
+  const blockedDay = addDays(today, 8 - (weekday || 7));
+  await moreActions.click();
+  await createBlock.click();
+  await fill('date', blockedDay);
+  await fill('start', '08:30');
+  await fill('end', '09:45');
+  const allDay = dialog.getByRole('checkbox', { name: 'Bloquear o dia todo', exact: true });
+  const blockStart = dialog.locator('[name="start"]');
+  const blockEnd = dialog.locator('[name="end"]');
+  await allDay.check();
+  assert.equal(await blockStart.isVisible(), false);
+  assert.equal(await blockEnd.isVisible(), false);
+  assert.equal(await blockStart.isDisabled(), true);
+  assert.equal(await blockEnd.isDisabled(), true);
+  await allDay.uncheck();
+  assert.equal(await blockStart.inputValue(), '08:30');
+  assert.equal(await blockEnd.inputValue(), '09:45');
+  await allDay.check();
+  await submit();
+  const blockedDate = (await apiState()).state.blocks.find((entry) => entry.date === blockedDay);
+  assert.equal(blockedDate.start, '00:00');
+  assert.equal(blockedDate.end, '24:00');
+  const allDayCard = main.locator('.agenda-block').filter({
+    has: page.locator('[data-block="' + blockedDate.id + '"]'),
+  });
+  await allDayCard.getByText('Dia todo', { exact: true }).waitFor();
+  assert.equal(await main.locator('.agenda-slot').count(), 0);
+  const assertBlockedDay = async (cell, selected) => {
+    await cell.locator('.agenda-day-blocked-mark').waitFor();
+    assert.match(await cell.getAttribute('class'), /\bis-blocked\b/);
+    assert.match(await cell.getAttribute('aria-label'), /dia todo bloqueado/);
+    assert.equal(await cell.getAttribute('aria-pressed'), String(selected));
+  };
+  await assertBlockedDay(monthDay(blockedDay), true);
+  await monthDay(addDays(blockedDay, 1)).click();
+  await assertBlockedDay(monthDay(blockedDay), false);
+  await monthDay(blockedDay).click();
+  await assertBlockedDay(monthDay(blockedDay), true);
+  await allDayCard.locator('[data-block]').click();
+  assert.equal(await allDay.isChecked(), true);
+  assert.equal(await blockStart.isVisible(), false);
+  assert.equal(await blockEnd.isVisible(), false);
+  await allDay.uncheck();
+  await fill('start', '08:30');
+  await fill('end', '09:45');
+  await submit();
+  const assertPartialDay = async (cell) => {
+    assert.doesNotMatch(await cell.getAttribute('class'), /\bis-blocked\b/);
+    assert.doesNotMatch(await cell.getAttribute('aria-label'), /dia todo bloqueado/);
+    assert.equal(await cell.locator('.agenda-day-blocked-mark').count(), 0);
+  };
+  await assertPartialDay(monthDay(blockedDay));
+  await allDayCard.locator('[data-block]').click();
+  await dialog.getByRole('button', { name: 'Remover bloqueio', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await jumpToDate(past);
+
+  const dayHeading = main.locator('.agenda-day-heading time');
+  assert.equal(await dayHeading.getAttribute('datetime'), past);
+  await toolbar.locator('[data-today]').click();
+  assert.equal(await dayHeading.getAttribute('datetime'), today);
+  assert.equal(await monthDay(today).getAttribute('aria-current'), 'date');
+  assert.equal(await monthDay(today).getAttribute('aria-pressed'), 'true');
+  await jumpToDate(past);
+  assert.equal(await dayHeading.getAttribute('datetime'), past);
+  assert.equal(await monthDay(past).getAttribute('aria-pressed'), 'true');
+
+  const lessonId = lesson('09:00').id;
+  const reviewTab = main.locator('[data-lessons-tab="review"]');
+  const historyTab = main.locator('[data-lessons-tab="history"]');
+  const confirmFirstLesson = main.locator('[data-confirm="' + lessonId + '"]');
+  const editFirstResult = main.locator('[data-review="' + lessonId + '"]');
+  const waitForFirstLessonFocus = () => page.waitForFunction(
+    id => [document.activeElement?.dataset.confirm, document.activeElement?.dataset.review].includes(id), lessonId
+  );
+
+  await firstLessonButton.click();
+  await lessonDetails.getByRole('button', { name: 'A confirmar', exact: true }).click();
+  await waitForView('Aulas');
+  await confirmFirstLesson.waitFor();
+  await waitForFirstLessonFocus();
+  const [, lessonQuery] = new URL(page.url()).hash.split('?');
+  assert.equal(new URLSearchParams(lessonQuery).get('lessonId'), lessonId);
+
+  await page.goto(origin + '/#pending?lessonId=' + encodeURIComponent(lessonId));
+  await page.waitForURL(url => url.hash.startsWith('#lessons?') && new URLSearchParams(url.hash.split('?')[1]).get('tab') === 'review');
+  await waitForView('Aulas');
+  assert.equal(new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('lessonId'), lessonId);
+  await waitForFirstLessonFocus();
+  assert.match(await reviewTab.innerText(), /3/);
+  await historyTab.click();
+  assert.equal(await confirmFirstLesson.isVisible(), false);
+  await reviewTab.click();
+  const beforeResultDraft = (await apiState()).revision;
+  const resultDialog = page.getByRole('dialog', { name: 'Registrar resultado da aula', exact: true });
+  await confirmFirstLesson.click();
+  await resultDialog.getByRole('heading', { name: 'Registrar resultado da aula', exact: true }).tap();
+  assert.equal(await resultDialog.isVisible(), true);
+  await fill('actualDuration', '90');
+  await page.touchscreen.tap(4, 4);
+  await resultDialog.waitFor({ state: 'hidden' });
+  assert.equal((await apiState()).revision, beforeResultDraft);
+  await confirmFirstLesson.click();
+  const resultSubject = resultDialog.locator('[name="subject"]');
+  const saveResult = resultDialog.getByRole('button', { name: 'Salvar resultado', exact: true });
+  assert.equal(await resultSubject.locator('option:checked').innerText(), 'Selecione a matéria');
+  await saveResult.click();
+  await resultDialog.getByText('Selecione a matéria.', { exact: true }).waitFor();
+  assert.equal(await resultSubject.evaluate((element) => element === document.activeElement), true);
+  assert.equal((await apiState()).revision, beforeResultDraft);
+  await resultSubject.selectOption('__other_subject__');
+  await saveResult.click();
+  await resultDialog.getByText('Informe o nome da matéria.', { exact: true }).waitFor();
+  await fill('customSubject', 'Matemática');
   await fill('actualDuration', '45');
   assert.equal(await dialog.locator('[name="actualDuration"]').evaluate((input) => input.validity.stepMismatch), true);
   await fill('actualDuration', '60');
   assert.match(await dialog.locator('[name="chargeCents"]').inputValue(), /120[,.]00/);
   await submit();
-  const editFirstResult = main.locator('[data-review="' + lesson('09:00').id + '"]');
-  await main.getByText('Últimas aulas validadas', { exact: true }).click();
+  assert.match(await reviewTab.innerText(), /2/);
+  assert.equal(await editFirstResult.isVisible(), false);
+  await historyTab.click();
+  assert.equal(await main.locator('[data-confirm]').first().isVisible(), false);
+  const historyStudent = main.locator('[data-history-student]');
+  await historyStudent.fill('Aluno inexistente');
+  assert.equal(await editFirstResult.isVisible(), false);
+  assert.equal(await historyStudent.evaluate(input => input === document.activeElement), true);
+  await historyStudent.fill('Aná');
+  await editFirstResult.waitFor();
+  await historyStudent.fill('Ana');
+  await editFirstResult.waitFor();
+  await editFirstResult.click();
+  await dialog.getByRole('button', { name: 'Fechar', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal(await historyStudent.inputValue(), 'Ana');
   await editFirstResult.click();
   assert.equal(await dialog.locator('[name="subject"]').inputValue(), 'Matemática');
   assert.equal(await dialog.locator('[name="actualDuration"]').inputValue(), '60');
   await fill('actualDuration', '90');
   await submit();
+  assert.equal(await historyStudent.inputValue(), 'Ana');
   assert.equal((await apiState()).state.lessons.find((entry) => entry.id === lesson('09:00').id).chargeCents, 18000);
   await editFirstResult.click();
   await dialog.getByRole('button', { name: 'Desfazer confirmação', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
+  await confirmFirstLesson.waitFor();
+  await waitForFirstLessonFocus();
   await editFirstResult.click();
   assert.equal(await dialog.locator('[name="subject"]').inputValue(), 'Matemática');
   await fill('actualDuration', '60');
@@ -203,51 +663,151 @@ try {
   assert.equal(replacement.date, replacementDate);
   assert.equal(replacement.subject, 'História da arte');
   await main.locator('[data-confirm="' + replacement.id + '"]').waitFor();
+  await historyTab.click();
+  assert.equal(await main.locator('[data-confirm="' + replacement.id + '"]').isVisible(), false);
+  for (const label of ['Realizada', 'Cancelada', 'Remarcada']) {
+    await main.getByText(label, { exact: true }).waitFor();
+  }
 
   await nav('Agenda').click();
-  assert.equal(await weekDay(past).locator('.agenda-week-count').innerText(), '1');
-  assert.match(await weekDay(past).getAttribute('aria-label'), /, 1 aula$/);
+  assert.equal(await monthDayCount(past).innerText(), '1');
+  assert.match(await monthDay(past).getAttribute('aria-label'), /, 1 aula$/);
   const adjacent = addDays(past, new Date(past + 'T12:00:00Z').getUTCDay() === 0 ? -1 : 1);
-  assert.equal(await weekDay(adjacent).locator('.agenda-week-count').innerText(), '');
+  await monthDay(adjacent).waitFor();
+  assert.equal(await monthDayCount(adjacent).count(), 0);
 
-  await nav('Cobranças').click();
-  await main.getByRole('heading', { name: 'Cobranças' }).waitFor();
-  const billingCard = main.locator('.billing-group');
+  await nav('Cobrar').click();
+  await waitForView('Cobranças');
+  const billingCard = main.locator('.billing-group[data-billing-student]');
+  const billingMonths = main.locator('section.billing-month[data-billing-month]');
+  const billingStudent = (id, month) => (month ? billingMonths.and(main.locator(`[data-billing-month="${month}"]`)) : main)
+    .locator('.billing-group[data-billing-student="' + id + '"]');
+  const billingBalances = async (rows) => (await rows.locator('.billing-balance').allTextContents()).map(valueCents);
+  const financeSearch = main.locator('[data-finance-search]');
+  const financeQueue = main.locator('[data-finance-tab="queue"]');
+  const financeHistory = main.locator('[data-finance-tab="history"]');
+  const financeTotal = async () => (await main.locator('[data-finance-total]').innerText()).replace(/\s+/g, ' ');
+  const reportBuilder = page.getByRole('dialog', { name: 'Preparar cobrança', exact: true });
+  const reportPreview = page.getByRole('dialog', { name: /^Cobrança de / });
+  const receiptPreview = page.getByRole('dialog', { name: /^Pagamento de / });
+  const reportPayer = reportBuilder.locator('[name="payer"]');
+  const reportPayerName = reportBuilder.locator('[data-report-payer-name]');
+  const reportMonth = reportBuilder.locator('[name="month"]');
+  const reportLessons = reportBuilder.locator('[data-report-lesson]');
+  const reportMeta = reportPreview.locator('.statement-meta dd');
+  const statementLessons = reportPreview.locator('.statement-detail');
+  const reviewReport = reportBuilder.getByRole('button', { name: 'Revisar cobrança', exact: true });
+  const paymentDialog = page.getByRole('dialog', { name: 'Registrar pagamento', exact: true });
+  const confirmPayment = paymentDialog.getByRole('button', { name: 'Confirmar pagamento', exact: true });
+  const closeDialog = (target) => target.getByRole('button', { name: 'Fechar', exact: true }).click();
+  const openReport = async (id = studentId, month) => {
+    await billingStudent(id, month).locator('[data-charge-student]').click();
+    await reportBuilder.waitFor();
+  };
+  const backToReport = async () => {
+    await reportPreview.getByRole('button', { name: /Voltar/ }).click();
+    await reportBuilder.waitFor();
+  };
+  const closeReport = () => closeDialog(reportBuilder);
   await billingCard.getByRole('heading', { name: 'Ana Exemplo', exact: true }).waitFor();
-  assert.match(await billingCard.locator('.card-head').innerText(), /Responsável financeiro · João Exemplo/);
-  await main.locator('[data-payment="' + lesson('09:00').id + '"]').click();
-  await fill('amount', '30,00');
-  await submit();
-  assert.equal((await apiState()).state.payments[0].amountCents, 3000);
-  await main.locator('[data-select-all]').check();
-  await main.locator('[data-statement]').click();
-  await dialog.getByRole('heading', { name: 'Revisar relatório de aulas' }).waitFor();
-  await dialog.locator('[data-download]').waitFor();
-  assert.match((await dialog.locator('.statement-total').innerText()).replace(/\s+/g, ' '), /R\$ 270,00/);
-  assert.match(await dialog.innerText(), /João Exemplo/);
-  assert.doesNotMatch(await dialog.innerText(), /Maria Exemplo/);
-  const downloaded = page.waitForEvent('download');
-  await dialog.locator('[data-download]').click();
-  const reportDownload = await downloaded;
+  assert.match(await billingCard.innerText(), /2 aulas/);
+  assert.equal(await billingCard.locator('table, [data-payment]').count(), 0);
+  assert.equal(await main.locator('[data-charge-pay]').count(), 0);
+  assert.match(await financeQueue.innerText(), /A cobrar/);
+  const legacyReceipt = { lessonId: lesson('09:00').id, date: today, amountCents: 3000 };
+  const beforeLegacy = await apiState();
+  const legacyWrite = await context.request.post('/api/actions', { headers, data: {
+    action: 'payment.add', data: legacyReceipt, revision: beforeLegacy.revision, requestId: randomUUID()
+  } });
+  assert.equal(legacyWrite.status(), 409);
+  assert.equal((await apiState()).revision, beforeLegacy.revision);
+  await seedLegacyPayments([legacyReceipt]);
+  await page.reload();
+  const [partialReceipt] = (await apiState()).state.payments;
+  assert.equal(partialReceipt.amountCents, 3000);
+  assert.equal(partialReceipt.lessonId, lesson('09:00').id);
+  await openReport();
+  await reportBuilder.getByText('Ana Exemplo', { exact: true }).waitFor();
+  assert.equal(await reportBuilder.locator('[name="student"]').count(), 0);
+  assert.equal(await reportPayerName.innerText(), 'João Exemplo');
+  assert.equal(await reportPayer.isVisible(), false);
+  assert.equal(await reportLessons.count(), 2);
+  assert.equal(await reportBuilder.locator('[data-report-lesson]:checked').count(), 2);
+  await reportBuilder.locator('[data-report-all]').uncheck();
+  assert.equal(await reviewReport.isDisabled(), true);
+  await reportBuilder.locator('[data-report-all]').check();
+  assert.match(await reportBuilder.locator('.report-lesson small').first().innerText(), /^\d{2}\/\d{2} às \d{2}:\d{2}/);
+  await reviewReport.click();
+  await reportPreview.locator('[data-download]').waitFor();
+  assert.equal(await reportPreview.getByText('Ajustes → Pix nos relatórios', { exact: true }).count(), 0);
+  assert.equal(await statementLessons.evaluate(element => element.open), false);
+  assert.equal(await statementLessons.locator('ul').isVisible(), false);
+  assert.match(await reportMeta.nth(2).innerText(), /^\d{2}\/\d{2}(?: a \d{2}\/\d{2})?$/);
+  await statementLessons.locator('summary').click();
+  assert.match(await statementLessons.locator('li p').first().innerText(), /^\d{2}\/\d{2} às \d{2}:\d{2}/);
+  await backToReport();
+  await closeReport();
+
+  await settingsNav.click();
+  const pix = { key: '+5585912340000', name: 'Mel Exemplo', city: 'Fortaleza' };
+  await main.getByRole('heading', { name: 'Pix nos relatórios' }).waitFor();
+  const pixCity = main.getByLabel('Cidade do titular', { exact: true });
+  assert.equal(await pixCity.inputValue(), 'Fortaleza');
+  await main.locator('[name="pixKey"]').fill('123');
+  await main.locator('[name="pixName"]').fill(pix.name);
+  await pixCity.clear();
+  const savePix = main.getByRole('button', { name: 'Salvar ajustes', exact: true });
+  await savePix.click();
+  await main.locator('[data-error]').getByText('Confira a chave Pix. Para celular, informe o número com DDD.').waitFor();
+  await main.locator('[name="pixKey"]').fill('85912340000');
+  await savePix.click();
+  await page.locator('#toast').getByText('Ajustes salvos.').waitFor();
+  assert.deepEqual((await apiState()).state.settings.pix, pix);
+
+  await nav('Cobrar').click();
+  const beforePreview = await apiState();
+  await openReport();
+  await reviewReport.click();
+  await reportPreview.locator('[data-download]').waitFor();
+  assert.equal(await reportPreview.getByText('O PDF inclui Pix com o valor a pagar.', { exact: true }).count(), 0);
+  assert.equal(await reportPreview.getByText('Visualizar PDF', { exact: true }).count(), 0);
+  assert.equal(await statementLessons.evaluate(element => element.open), false);
+  assert.match((await reportPreview.locator('.statement-total').innerText()).replace(/\s+/g, ' '), /R\$ 270,00/);
+  assert.equal(await reportMeta.nth(0).innerText(), 'Ana Exemplo');
+  assert.equal(await reportMeta.nth(1).innerText(), 'João Exemplo');
+  assert.doesNotMatch(await reportPreview.innerText(), /Maria Exemplo/);
+  const whatsapp = reportPreview.getByRole('link', { name: 'Baixar e abrir WhatsApp', exact: true });
+  const chatUrl = new URL(await whatsapp.getAttribute('href'));
+  assert.equal(chatUrl.origin + chatUrl.pathname, 'https://wa.me/5585912340001');
+  assert.equal(chatUrl.searchParams.get('text'), 'Olá! Segue o relatório das aulas do período.');
+  await context.route('https://wa.me/**', route => route.fulfill({ body: 'Conversa de teste' }));
+  const [reportDownload, chatPage] = await Promise.all([
+    page.waitForEvent('download'), context.waitForEvent('page'), whatsapp.click()
+  ]);
+  await chatPage.waitForURL(chatUrl.href);
+  await chatPage.close();
   assert.match(reportDownload.suggestedFilename(), /^agenda-sanders-relatorio-de-aulas-\d{4}-\d{2}-\d{2}\.pdf$/);
   await reportDownload.saveAs(join(report, 'relatorio-ficticio.pdf'));
-  await dialog.getByRole('button', { name: 'Fechar', exact: true }).click();
+  assert.equal((await apiState()).revision, beforePreview.revision);
+  await backToReport();
+  await closeReport();
 
-  await nav('Indicadores').click();
-  await main.getByRole('heading', { name: 'Indicadores' }).waitFor();
-  assert.ok(await main.getByText('Recebido', { exact: false }).count());
   await nav('Alunos').click();
   await main.getByRole('button', { name: 'Editar ficha' }).click();
   await dialog.locator('[name="active"]').selectOption('false');
   await submit();
   await main.getByRole('button', { name: 'Ver histórico' }).click();
+  const studentHistory = dialog.locator('.student-history[open]');
+  await studentHistory.waitFor();
+  const historyMonth = studentHistory.locator('[data-student-history-month]');
+  if (await historyMonth.isVisible()) await historyMonth.selectOption(past.slice(0, 7));
   assert.match(await dialog.innerText(), /Matemática/);
   assert.match(await dialog.innerText(), /Português/);
   await dialog.getByRole('button', { name: 'Fechar', exact: true }).click();
   assert.equal(await main.getByRole('button', { name: 'Agendar aula', exact: true }).count(), 0);
 
   await page.locator('.mobile-actions [data-view="settings"]').click();
-  await main.getByRole('heading', { name: 'Ajustes', exact: true }).waitFor();
+  await waitForView('Ajustes');
   assert.equal(await main.locator('[name="timezone"]').count(), 0);
   const saveSettings = async () => {
     await main.getByRole('button', { name: 'Salvar ajustes', exact: true }).click();
@@ -304,41 +864,62 @@ try {
   assert.equal((await backup.json()).state.students[0].active, false);
 
   const base = await apiState();
-  const headers = { Origin: origin };
+  const currentStudent = base.state.students.find(student => student.id === studentId);
   const one = {
-    action: 'contact.save', data: { name: 'Contato de concorrência' },
+    action: 'student.save', data: { ...currentStudent, phone: '00000000011' },
     requestId: randomUUID(), revision: base.revision
   };
-  const two = { ...one, requestId: randomUUID(), data: { name: 'Outro contato de concorrência' } };
+  const two = { ...one, requestId: randomUUID(), data: { ...currentStudent, phone: '00000000012' } };
   const concurrent = await Promise.all([one, two].map((data) => context.request.post('/api/actions', { data, headers })));
   assert.deepEqual(concurrent.map((response) => response.status()).sort(), [200, 409]);
   const winner = concurrent[0].status() === 200 ? one : two;
   const retry = await context.request.post('/api/actions', { data: winner, headers });
   assert.equal(retry.status(), 200);
-  assert.equal((await apiState()).state.contacts.length, 3);
+  const afterRetry = await apiState();
+  assert.equal(afterRetry.revision, base.revision + 1);
+  assert.equal(afterRetry.state.students.find(student => student.id === studentId).phone, winner.data.phone);
 
-  const writeAction = async (action, data) => {
-    const { revision } = await apiState();
-    const response = await context.request.post('/api/actions', { headers, data: { action, data, revision, requestId: randomUUID() } });
-    assert.equal(response.status(), 200);
-    return (await response.json()).result;
-  };
-  const sibling = await writeAction('student.save', {
-    name: 'Bruno Exemplo', financialContactId: payerId, rateCents: 6000, duration: 60,
-  });
+  await page.reload();
+  await nav('Alunos').click();
+  await main.getByRole('button', { name: 'Novo aluno', exact: true }).click();
+  await fill('name', 'Bruno Exemplo');
+  await fill('duration', '60');
+  await fill('rate', '60,00');
+  assert.equal(await dialog.getByText('Vincular contato existente', { exact: true }).count(), 0);
+  const siblingPayer = await addContact('João Exemplo', 'pai');
+  await siblingPayer.locator('[name="financialContactId"]').check();
+  await submit();
+  const siblingState = (await apiState()).state;
+  const sibling = siblingState.students.find((student) => student.name === 'Bruno Exemplo');
+  const siblingPayerId = sibling.financialContactId;
+  assert.ok(siblingPayerId);
+  assert.notEqual(siblingPayerId, payerId);
+  assert.equal(siblingState.contacts.find(contact => contact.id === siblingPayerId).studentId, sibling.id);
   const siblingLesson = await writeAction('lesson.create', {
     studentId: sibling.id, date: past, time: '15:00', subject: 'Ciências',
   });
   await writeAction('lesson.resolve', { id: siblingLesson.lessons[0].id, status: 'completed' });
   await page.reload();
-  await nav('Cobranças').click();
-  assert.equal(await main.locator('.billing-group h2').count(), 2);
+  await nav('Cobrar').click();
+  assert.equal(await billingCard.count(), 2);
   await main.getByRole('heading', { name: 'Bruno Exemplo', exact: true }).waitFor();
   await main.getByRole('heading', { name: 'Ana Exemplo', exact: true }).waitFor();
-  await main.getByRole('button', { name: 'Revisar relatório (3)', exact: true }).click();
-  assert.match(await dialog.innerText(), /João Exemplo/);
-  assert.match(await dialog.innerText(), /Bruno Exemplo/);
-  await dialog.getByRole('button', { name: 'Fechar', exact: true }).click();
+  await openReport(studentId);
+  assert.equal(await reportPayerName.innerText(), 'João Exemplo');
+  assert.equal(await reportPayer.isVisible(), false);
+  assert.equal(await reportLessons.count(), 2);
+  await reportLessons.first().uncheck();
+  await reviewReport.click();
+  await statementLessons.locator('summary').click();
+  assert.match(await reportPreview.innerText(), /João Exemplo/);
+  assert.equal(await reportPreview.locator('.statement-list li').count(), 1);
+  assert.doesNotMatch(await reportPreview.innerText(), /Bruno Exemplo|Ciências/);
+  await page.touchscreen.tap(4, 4);
+  await reportPreview.waitFor({ state: 'hidden' });
+  assert.equal(await dialog.count(), 1);
+  await reportBuilder.getByText('Ana Exemplo', { exact: true }).waitFor();
+  assert.equal(await reportLessons.first().isChecked(), false);
+  await closeReport();
 
   await writeAction('student.save', { ...sibling, financialContactId: null });
   const lastMonthEnd = addDays(today.slice(0, 8) + '01', -1);
@@ -347,62 +928,537 @@ try {
   });
   await writeAction('lesson.resolve', { id: selfPaidLesson.lessons[0].id, status: 'completed' });
   await page.reload();
-  await main.getByRole('heading', { name: 'Cobranças', exact: true }).waitFor();
-  const siblingCard = billingCard.filter({ has: page.getByRole('heading', { name: 'Bruno Exemplo', exact: true }) });
-  assert.equal(await siblingCard.count(), 1);
-  assert.equal(await billingCard.count(), 2);
-  assert.equal(await siblingCard.locator('tbody tr').count(), 2);
-  assert.match(await siblingCard.locator('.card-head').innerText(), /Responsável financeiro · O próprio aluno/);
-  assert.match(await siblingCard.locator('.card-head').innerText(), /R\$\s*120,00 em aberto/);
-  const priorCharge = siblingCard.locator('tbody tr').filter({ hasText: 'Ciências' });
-  assert.match(await priorCharge.innerText(), /Responsável na cobrança · João Exemplo/);
-  assert.equal(await main.locator('[data-statement]').count(), 0);
-  await siblingCard.getByRole('button', { name: 'Relatório · O próprio aluno', exact: true }).click();
-  await main.getByRole('button', { name: 'Revisar relatório (1)', exact: true }).click();
-  await dialog.locator('[data-download]').waitFor();
-  assert.equal(await dialog.locator('.statement-meta dd').first().innerText(), 'Bruno Exemplo');
-  assert.match(await dialog.innerText(), /Biologia/);
-  assert.doesNotMatch(await dialog.innerText(), /Ciências|Ana Exemplo/);
-  await dialog.getByRole('button', { name: 'Fechar', exact: true }).click();
-  await main.locator('[data-payer]').selectOption('c:' + payerId);
-  await main.getByRole('button', { name: 'Revisar relatório (3)', exact: true }).click();
-  await dialog.locator('[data-download]').waitFor();
-  assert.equal(await dialog.locator('.statement-meta dd').first().innerText(), 'João Exemplo');
-  assert.match(await dialog.innerText(), /Ciências/);
-  assert.doesNotMatch(await dialog.innerText(), /Biologia/);
-  await dialog.getByRole('button', { name: 'Fechar', exact: true }).click();
+  await waitForView('Cobranças');
+  const siblingCard = billingStudent(sibling.id);
+  const siblingLessonMonth = past.slice(0, 7);
+  const selfPaidMonth = lastMonthEnd.slice(0, 7);
+  const siblingRowCount = siblingLessonMonth === selfPaidMonth ? 1 : 2;
+  assert.equal(await siblingCard.count(), siblingRowCount);
+  assert.equal(await billingCard.count(), siblingRowCount + 1);
+  assert.deepEqual(await billingBalances(siblingCard), siblingRowCount === 1 ? [12000] : [6000, 6000]);
+  assert.equal(await main.getByRole('button', { name: 'Montar relatório', exact: true }).count(), 0);
+  await financeSearch.fill('Ninguém');
+  assert.equal(await billingCard.count(), 0);
+  assert.equal(await billingMonths.count(), 0);
+  assert.equal(await financeSearch.evaluate((input) => document.activeElement === input), true);
+  await financeSearch.fill('Brúno');
+  assert.deepEqual(await billingCard.getByRole('heading').allTextContents(), Array(siblingRowCount).fill('Bruno Exemplo'));
+  await openReport(sibling.id, selfPaidMonth);
+  await reportBuilder.getByText('Bruno Exemplo', { exact: true }).waitFor();
+  assert.equal(await reportMonth.inputValue(), selfPaidMonth);
+  assert.equal(await reportPayer.isVisible(), true);
+  assert.equal(await reportPayer.inputValue(), '');
+  assert.equal(await reviewReport.isDisabled(), true);
+  await reportPayer.selectOption('s:' + sibling.id);
+  assert.equal(await reportLessons.count(), 1);
+  await reviewReport.click();
+  await reportPreview.locator('[data-download]').waitFor();
+  assert.equal(await reportMeta.nth(0).innerText(), 'Bruno Exemplo');
+  assert.equal(await reportMeta.nth(1).innerText(), 'Bruno Exemplo');
+  assert.equal(await reportPreview.locator('[data-whatsapp-report]').count(), 0);
+  await statementLessons.locator('summary').click();
+  assert.match(await reportPreview.innerText(), /Biologia/);
+  assert.doesNotMatch(await reportPreview.innerText(), /Ciências|Ana Exemplo/);
+  await backToReport();
+  await reportBuilder.getByText('Bruno Exemplo', { exact: true }).waitFor();
+  assert.equal(await reportPayer.inputValue(), 's:' + sibling.id);
+  await reportPayer.selectOption({ label: 'João Exemplo' });
+  assert.equal(await reportPayer.inputValue(), 'c:' + siblingPayerId);
+  assert.equal(await reportMonth.inputValue(), selfPaidMonth);
+  if (siblingLessonMonth !== selfPaidMonth) {
+    assert.equal(await reportLessons.count(), 0);
+    assert.equal(await reviewReport.isDisabled(), true);
+    await reportMonth.selectOption(siblingLessonMonth);
+  }
+  assert.equal(await reportLessons.count(), 1);
+  await reviewReport.click();
+  await reportPreview.locator('[data-download]').waitFor();
+  assert.equal(await reportMeta.nth(0).innerText(), 'Bruno Exemplo');
+  assert.equal(await reportMeta.nth(1).innerText(), 'João Exemplo');
+  await statementLessons.locator('summary').click();
+  const historyReport = await reportPreview.innerText();
+  assert.match(historyReport, /Ciências/);
+  assert.match(historyReport, /Bruno Exemplo/);
+  assert.doesNotMatch(historyReport, /Ana Exemplo|Biologia/);
+  await backToReport();
+  assert.equal(await reportPayer.inputValue(), 'c:' + siblingPayerId);
+  await closeReport();
+  assert.equal(await financeSearch.inputValue(), 'Brúno');
+  await financeSearch.clear();
+  assert.equal(await billingCard.count(), siblingRowCount + 1);
 
   const oldLessonId = selfPaidLesson.lessons[0].id;
-  await writeAction('payment.add', { lessonId: oldLessonId, date: lastMonthEnd, amountCents: 2000 });
-  await writeAction('payment.add', { lessonId: oldLessonId, date: today, amountCents: 1000 });
+  await seedLegacyPayments([
+    { lessonId: oldLessonId, date: lastMonthEnd, amountCents: 2000 },
+    { lessonId: oldLessonId, date: today, amountCents: 1000 },
+  ]);
   await page.reload();
-  const billingMetric = async (label) => (await main.locator('.billing-metrics .metric')
-    .filter({ has: page.getByText(label, { exact: true }) }).locator('strong').innerText()).replace(/\s+/g, ' ');
-  assert.equal(await billingMetric('Recebido neste mês'), 'R$ 40,00');
-  assert.equal(await billingMetric('Em aberto'), 'R$ 360,00');
-  await main.locator('[data-payer]').selectOption('c:' + payerId);
-  assert.equal(await billingMetric('Recebido neste mês'), 'R$ 30,00');
-  await main.locator('[data-payer]').selectOption('');
-  await main.locator('[data-student]').selectOption(sibling.id);
-  assert.equal(await billingMetric('Recebido neste mês'), 'R$ 10,00');
-  assert.equal(await billingMetric('Em aberto'), 'R$ 90,00');
+  assert.match(await financeTotal(), /R\$\s*360,00/);
+  await financeSearch.fill('Ana');
+  assert.match(await financeTotal(), /R\$\s*270,00/);
+  await financeSearch.fill('Bruno');
+  assert.match(await financeTotal(), /R\$\s*90,00/);
+
+  await nav('Receber').click();
+  await waitForView('Recebimentos');
+  assert.match(await financeQueue.innerText(), /A receber/);
+  assert.equal(await main.locator('[data-charge-pay], [data-charge-student], [data-payment-history]').count(), 0);
+  await financeHistory.click();
+  await financeSearch.fill('Ana');
+  assert.equal(await billingStudent(sibling.id).count(), 0);
+  await billingStudent(studentId).locator('[data-payment-history="' + partialReceipt.id + '"]').click();
+  await receiptPreview.getByRole('heading', { name: 'Pagamento de Ana Exemplo', exact: true }).waitFor();
+  assert.match(await receiptPreview.innerText(), /R\$\s*30,00/);
+  assert.equal(await receiptPreview.locator('[data-payment-undo]').count(), 1);
+  await closeDialog(receiptPreview);
+
+  await nav('Resumo').click();
+  await waitForView('Indicadores');
+  const insightPeriod = main.locator('.insight-period');
+  const periodTrigger = insightPeriod.locator('summary');
+  const periodLabel = insightPeriod.locator('[data-insight-period-label]');
+  const monthOption = (month) => insightPeriod.locator(`[data-insight-month="${month}"]`);
+  const isPeriodOpen = () => insightPeriod.evaluate((details) => details.open);
+  const metricCards = main.locator('.insight-metrics .metric');
+  const metricCard = (label) => metricCards.filter({ has: page.getByText(label, { exact: true }) });
+  const metricValue = async (label) => metricCard(label).locator('strong').innerText();
+  const { state: insightState } = await apiState();
+  const assertMetrics = async (start, end) => {
+    const lessons = insightState.lessons.filter((item) => item.status !== 'scheduled' && item.date >= start && item.date <= end);
+    const ids = new Set(lessons.map((item) => item.id));
+    const totalCents = lessons.reduce((sum, item) => sum + (item.chargeCents ?? 0), 0);
+    const receivedCents = insightState.payments.reduce((sum, payment) => ids.has(payment.lessonId) ? sum + payment.amountCents : sum, 0);
+    const rescheduled = lessons.filter((item) => item.status === 'rescheduled').length;
+    assert.equal(await metricCards.count(), 8);
+    assert.equal(valueCents(await metricValue('Total do período')), totalCents);
+    assert.equal(valueCents(await metricValue('Recebido')), receivedCents);
+    assert.equal(valueCents(await metricValue('Em aberto')), totalCents - receivedCents);
+    assert.equal(await metricValue('Remarcações'), String(rescheduled));
+    if (lessons.length) {
+      const rate = (rescheduled / lessons.length).toLocaleString('pt-BR', { style: 'percent', maximumFractionDigits: 1 });
+      assert((await metricCard('Remarcações').innerText()).includes(rate));
+    }
+    return receivedCents;
+  };
+  const assertRange = async (start, end) => {
+    const formatted = (date) => date.split('-').reverse().join('/');
+    assert.equal(await main.locator('[data-insight-range]').textContent(), formatted(start) + ' a ' + formatted(end));
+  };
+  const monthTitle = (month) => new Intl.DateTimeFormat('pt-BR', {
+    month: 'long', year: 'numeric', timeZone: 'UTC',
+  }).format(new Date(month + '-01T12:00:00Z'));
+  const currentMonth = today.slice(0, 7);
+  const [currentYearNumber, currentMonthNumber] = currentMonth.split('-').map(Number);
+  const currentMonthEnd = new Date(Date.UTC(currentYearNumber, currentMonthNumber, 0)).toISOString().slice(0, 10);
+  assert.equal(await isPeriodOpen(), false);
+  assert.equal((await periodLabel.innerText()).toLocaleLowerCase('pt-BR'), monthTitle(currentMonth));
+  const currentMonthStart = currentMonth + '-01';
+  await assertRange(currentMonthStart, currentMonthEnd);
+  const currentReceived = await assertMetrics(currentMonthStart, currentMonthEnd);
+  const trend = main.locator('[data-insight-trend]');
+  const lessonTrend = trend.locator('[data-insight-trend-mode="lessons"]');
+  const receivedTrend = trend.locator('[data-insight-trend-mode="received"]');
+  const trendPoints = trend.locator('[data-insight-trend-point]');
+  const assertReceivedTrend = async (expectedCents) => {
+    const values = await trendPoints.evaluateAll((buttons) => buttons.map((button) => button.dataset.value));
+    assert.equal(values.reduce((sum, value) => sum + valueCents(value), 0), expectedCents);
+    return values;
+  };
+  assert.equal(await lessonTrend.getAttribute('aria-pressed'), 'true');
+  await receivedTrend.click();
+  assert.equal(await receivedTrend.getAttribute('aria-pressed'), 'true');
+  assert.equal(await receivedTrend.evaluate((button) => button === document.activeElement), true);
+  await assertReceivedTrend(currentReceived);
+
+  const lastMonth = lastMonthEnd.slice(0, 7);
+  await periodTrigger.click();
+  assert.equal(await monthOption(currentMonth).getAttribute('aria-pressed'), 'true');
+  await insightPeriod.locator('[data-insight-year="-1"]').click();
+  assert(await monthOption(`${currentYearNumber - 1}-${currentMonth.slice(5)}`).isVisible());
+  assert.equal(valueCents(await metricValue('Recebido')), currentReceived);
+  if (lastMonth.slice(0, 4) === currentMonth.slice(0, 4)) {
+    await insightPeriod.locator('[data-insight-year="1"]').click();
+  }
+  await monthOption(lastMonth).click();
+  assert.equal(await isPeriodOpen(), false);
+  assert.equal((await periodLabel.innerText()).toLocaleLowerCase('pt-BR'), monthTitle(lastMonth));
+  const lastMonthStart = lastMonth + '-01';
+  await assertRange(lastMonthStart, lastMonthEnd);
+  const previousReceived = await assertMetrics(lastMonthStart, lastMonthEnd);
+  assert.equal(await receivedTrend.getAttribute('aria-pressed'), 'true');
+  await assertReceivedTrend(previousReceived);
+
+  await periodTrigger.click();
+  await insightPeriod.locator('[data-insight-custom]').click();
+  const rangeStart = insightPeriod.locator('[name="start"]');
+  const rangeEnd = insightPeriod.locator('[name="end"]');
+  await rangeStart.fill(today);
+  await rangeStart.press('Tab');
+  assert(await insightPeriod.locator('[data-error]').isVisible());
+  await assertRange(lastMonthStart, lastMonthEnd);
+  assert.equal(valueCents(await metricValue('Recebido')), previousReceived);
+
+  const customStart = addDays(lastMonthEnd, -7);
+  await rangeStart.fill(customStart);
+  await rangeEnd.fill(today);
+  await rangeEnd.press('Tab');
+  assert.equal(await isPeriodOpen(), true);
+  await assertRange(customStart, today);
+  const customReceived = await assertMetrics(customStart, today);
+  assert.equal(customReceived, 6000);
+  assert.equal(await main.getByRole('button', { name: 'Aplicar período', exact: true, includeHidden: true }).count(), 0);
+  const chartValues = await assertReceivedTrend(customReceived);
+  const paidPointIndex = chartValues.findIndex((value) => valueCents(value) > 0);
+  assert(paidPointIndex >= 0);
+  await trendPoints.nth(paidPointIndex).click();
+  assert.equal(valueCents(await trend.locator('[data-insight-trend-value]').innerText()), valueCents(chartValues[paidPointIndex]));
+  await periodTrigger.click();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+
+  const monthlyStudent = await writeAction('student.save', { name: 'Carla Exemplo', duration: 60, rateCents: 5000 });
+  const earlierMonth = addDays(lastMonthEnd.slice(0, 8) + '01', -1).slice(0, 7);
+  const addCharge = async (date) => {
+    const { lessons: [entry] } = await writeAction('lesson.create', { studentId: monthlyStudent.id, date, time: '07:00', subject: 'Matemática' });
+    await writeAction('lesson.resolve', { id: entry.id, status: 'completed', chargeCents: 5000 });
+    return entry.id;
+  };
+  const monthlyIds = [];
+  for (let day = 1; day <= 20; day += 1) {
+    monthlyIds.push(await addCharge(earlierMonth + '-' + String(day).padStart(2, '0')));
+  }
+  const otherMonthId = await addCharge(addDays(lastMonthEnd, -10));
+  await page.reload();
+  await nav('Cobrar').click();
+  const monthCard = billingStudent(monthlyStudent.id);
+  const monthlyCharge = (state) => state.billingCharges.find((charge) => charge.studentId === monthlyStudent.id && !charge.cancelledAt);
+  const assertFinanceBadge = async (menu, expected) => {
+    const badge = nav(menu).locator('.nav-count');
+    assert.equal(await badge.count(), 1);
+    assert.equal(await badge.isVisible(), expected > 0);
+    if (expected) assert.equal(await badge.innerText(), String(expected));
+  };
+  const reviewMonthCharge = async (month) => {
+    await openReport(monthlyStudent.id, month);
+    assert.equal(await reportMonth.inputValue(), month);
+    await reviewReport.click();
+    await reportPreview.locator('[data-download]').waitFor();
+  };
+  const markSent = async () => {
+    await reportPreview.locator('[data-mark-sent]').click();
+    await reportPreview.waitFor({ state: 'hidden' });
+    await reportBuilder.waitFor({ state: 'hidden' });
+  };
+  const openCharge = (id) => monthCard.locator('[data-charge-details="' + id + '"]').click();
+  const payCharge = (id) => monthCard.locator('[data-charge-pay="' + id + '"]').click();
+  const undo = async (detail, selector, label) => {
+    await detail.locator(selector).click();
+    const confirmation = page.getByRole('dialog', { name: label, exact: true });
+    await confirmation.getByRole('button', { name: label, exact: true }).click();
+    await confirmation.waitFor({ state: 'hidden' });
+    await detail.waitFor({ state: 'hidden' });
+  };
+
+  const listedMonths = await billingMonths.evaluateAll(groups => groups.map(group => group.dataset.billingMonth));
+  assert.deepEqual(listedMonths, [...listedMonths].sort());
+  assert.deepEqual(await billingBalances(monthCard), [100_000, 5000]);
+  const previousMonthCount = await billingMonths.and(main.locator(`[data-billing-month="${lastMonth}"]`)).locator('.billing-group').count();
+  await assertFinanceBadge('Cobrar', previousMonthCount);
+  await openReport(monthlyStudent.id, lastMonth);
+  assert.equal(await reportMonth.inputValue(), lastMonth);
+  assert.equal(await reportLessons.count(), 1);
+  assert.equal(await reportLessons.first().inputValue(), otherMonthId);
+  await reportMonth.selectOption('all');
+  assert.equal(await reportLessons.count(), 21);
+  await closeReport();
+
+  await openReport(monthlyStudent.id, earlierMonth);
+  assert.equal(await reportPayerName.innerText(), 'O próprio aluno');
+  assert.equal(await reportPayer.isVisible(), false);
+  assert.equal(await reportMonth.inputValue(), earlierMonth);
+  assert.equal(await reportLessons.count(), 20);
+  const beforeMonthCharge = await apiState();
+  await reviewReport.click();
+  await reportPreview.locator('[data-download]').waitFor();
+  assert.equal((await apiState()).revision, beforeMonthCharge.revision);
+  assert.equal(monthlyCharge(beforeMonthCharge.state), undefined);
+  await markSent();
+  const afterMonthCharge = await apiState();
+  assert.equal(afterMonthCharge.revision, beforeMonthCharge.revision + 1);
+  const sent = monthlyCharge(afterMonthCharge.state);
+  assert.ok(sent);
+  assert.equal(sent.sentDate, today);
+  assert.equal(sent.amountCents, 100_000);
+  assert.deepEqual(new Set(sent.items.map((item) => item.id)), new Set(monthlyIds));
+  assert.equal(afterMonthCharge.state.payments.length, beforeMonthCharge.state.payments.length);
+  assert.equal(await billingStudent(monthlyStudent.id, earlierMonth).count(), 0);
+  assert.deepEqual(await billingBalances(monthCard), [5000]);
+  await assertFinanceBadge('Cobrar', previousMonthCount);
+  await financeHistory.click();
+  await monthCard.locator('[data-charge-details="' + sent.id + '"]').waitFor();
+  assert.equal(await main.locator('[data-charge-pay], [data-payment-history]').count(), 0);
+
+  await nav('Receber').click();
+  await waitForView('Recebimentos');
+  assert.equal(await main.locator('[data-charge-student]').count(), 0);
+  assert.match(await financeTotal(), /R\$\s*1\.000,00/);
+  const openReceiptsCount = await main.locator('[data-charge-pay]').count();
+  await assertFinanceBadge('Receber', openReceiptsCount);
+  await payCharge(sent.id);
+  assert.match(await paymentDialog.locator('[data-batch-summary]').innerText(), /20 aulas.*1\.000,00/);
+  await paymentDialog.getByRole('heading', { name: 'Registrar pagamento', exact: true }).tap();
+  assert.equal(await paymentDialog.isVisible(), true);
+  await fill('amount', '900,00');
+  await page.touchscreen.tap(4, 4);
+  await paymentDialog.waitFor({ state: 'hidden' });
+  assert.equal((await apiState()).revision, afterMonthCharge.revision);
+  await payCharge(sent.id);
+  assert.equal(valueCents(await paymentDialog.locator('[name="amount"]').inputValue()), 100000);
+  await confirmPayment.click();
+  await paymentDialog.waitFor({ state: 'hidden' });
+  const afterMonthReceipt = await apiState();
+  assert.equal(afterMonthReceipt.revision, afterMonthCharge.revision + 1);
+  const allocations = afterMonthReceipt.state.payments.filter((payment) => monthlyIds.includes(payment.lessonId));
+  assert.deepEqual(new Set(allocations.map((payment) => payment.lessonId)), new Set(monthlyIds));
+  assert.equal(new Set(allocations.map((payment) => payment.batchId)).size, 1);
+  assert.deepEqual(new Set(allocations.map((payment) => payment.chargeId)), new Set([sent.id]));
+  assert.equal(allocations.reduce((sum, payment) => sum + payment.amountCents, 0), 100_000);
+  assert.equal(afterMonthReceipt.state.payments.some((payment) => payment.lessonId === otherMonthId), false);
+  assert.equal(afterMonthReceipt.state.payments.length, afterMonthCharge.state.payments.length + 20);
+  await assertFinanceBadge('Receber', openReceiptsCount - 1);
+
+  await page.reload();
+  assert.equal(await monthCard.locator('[data-charge-pay="' + sent.id + '"]').count(), 0);
+  await nav('Cobrar').click();
+  await financeHistory.click();
+  await openCharge(sent.id);
+  assert.equal(await reportPreview.locator('[data-charge-undo]').count(), 0);
+  await reportPreview.locator('[data-charge-payments]').click();
+  await waitForView('Recebimentos');
+  assert.equal(new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('charge'), sent.id);
+  assert.equal(await main.locator('[data-charge-details], [data-charge-pay]').count(), 0);
+  await monthCard.locator('[data-payment-history="' + allocations[0].batchId + '"]').click();
+  await receiptPreview.getByRole('heading', { name: 'Pagamento de Carla Exemplo', exact: true }).waitFor();
+  assert.match(await receiptPreview.innerText(), /R\$\s*1\.000,00/);
+  const receiptLessons = receiptPreview.locator('[data-receive-lessons]');
+  assert.equal(await receiptLessons.evaluate(element => element.open), false);
+  await receiptLessons.locator('summary').click();
+  assert.equal(await receiptLessons.locator('[data-receive-lesson]').count(), 20);
+  assert.equal(await receiptPreview.locator('[data-payment-undo]').count(), 1);
+  await undo(receiptPreview, '[data-payment-undo]', 'Desfazer pagamento');
+  const afterPaymentUndo = await apiState();
+  assert.equal(afterPaymentUndo.revision, afterMonthReceipt.revision + 1);
+  assert.equal(monthlyCharge(afterPaymentUndo.state).id, sent.id);
+  assert.deepEqual(afterPaymentUndo.state.payments, afterMonthCharge.state.payments);
+
+  await financeQueue.click();
+  await monthCard.locator('[data-charge-pay="' + sent.id + '"]').waitFor();
+  await assertFinanceBadge('Receber', openReceiptsCount);
+  await nav('Cobrar').click();
+  await waitForView('Cobranças');
+  await financeHistory.click();
+  await openCharge(sent.id);
+  assert.equal(await reportPreview.locator('[data-payment-undo]').count(), 0);
+  await undo(reportPreview, '[data-charge-undo]', 'Desfazer envio');
+  const undoneChargeRow = main.locator('[data-charge-details="' + sent.id + '"]');
+  assert.equal(await undoneChargeRow.count(), 0);
+  await page.reload();
+  await financeHistory.and(main.locator('[aria-current="page"]')).waitFor();
+  assert.equal(await undoneChargeRow.count(), 0);
+  const afterChargeUndo = await apiState();
+  assert.ok(afterChargeUndo.state.billingCharges.find((charge) => charge.id === sent.id).cancelledAt);
+  assert.equal(monthlyCharge(afterChargeUndo.state), undefined);
+  assert.deepEqual(afterChargeUndo.state.payments, afterMonthCharge.state.payments);
+  await nav('Receber').click();
+  assert.equal(await monthCard.locator('[data-charge-pay="' + sent.id + '"]').count(), 0);
+  await nav('Cobrar').click();
+  await financeQueue.click();
+
+  await reviewMonthCharge(lastMonth);
+  await markSent();
+  await assertFinanceBadge('Cobrar', previousMonthCount - 1);
+  await assertFinanceBadge('Receber', openReceiptsCount);
+  const secondCharge = monthlyCharge((await apiState()).state);
+  assert.deepEqual(secondCharge.items.map((item) => item.id), [otherMonthId]);
+  await nav('Receber').click();
+  await waitForView('Recebimentos');
+  await payCharge(secondCharge.id);
+  await paymentDialog.locator('[data-receive-lessons] summary').click();
+  await paymentDialog.locator(`[data-receive-lesson="${otherMonthId}"]`).click();
+  await waitForView('Aulas');
+  await paymentDialog.waitFor({ state: 'hidden' });
+  const chargedLesson = main.locator(`[data-review="${otherMonthId}"]`);
+  assert.equal(await chargedLesson.evaluate(element => element === document.activeElement), true);
+  await chargedLesson.click();
+  assert.equal(await dialog.locator('[data-reopen]').count(), 0);
+  await dialog.locator('[data-lesson-billing]').click();
+  await waitForView('Cobranças');
+  assert.equal(new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('charge'), secondCharge.id);
+  await nav('Receber').click();
+  await payCharge(secondCharge.id);
+  const partialBatch = await writeAction('billingCharge.pay', { id: secondCharge.id, date: today, amountCents: 1000 });
+  await confirmPayment.click();
+  await paymentDialog.locator('[data-error]:not([hidden])').waitFor();
+  assert.equal(await confirmPayment.isDisabled(), true);
+  assert.equal((await apiState()).state.payments.filter((payment) => payment.lessonId === otherMonthId).length, 1);
+  await closeDialog(paymentDialog);
+  await payCharge(secondCharge.id);
+  assert.equal(valueCents(await paymentDialog.locator('[name="amount"]').inputValue()), 4000);
+  await assertFinanceBadge('Receber', openReceiptsCount);
+  await closeDialog(paymentDialog);
+
+  await nav('Cobrar').click();
+  await financeHistory.click();
+  await openCharge(secondCharge.id);
+  assert.equal(await reportPreview.locator('[data-charge-undo]').count(), 0);
+  await reportPreview.locator('[data-charge-payments]').click();
+  await waitForView('Recebimentos');
+  await monthCard.locator('[data-payment-history="' + partialBatch.batchId + '"]').click();
+  assert.match(await receiptPreview.innerText(), /R\$\s*10,00/);
+  await receiptLessons.locator('summary').click();
+  assert.equal(await receiptLessons.locator('[data-receive-lesson]').count(), 1);
+  assert.equal(await receiptLessons.locator('[data-receive-lesson]').getAttribute('data-receive-lesson'), otherMonthId);
+  await undo(receiptPreview, '[data-payment-undo]', 'Desfazer pagamento');
+  assert.equal(await main.locator('[data-payment-history="' + partialBatch.batchId + '"]').count(), 0);
+  await nav('Cobrar').click();
+  await financeHistory.click();
+  await openCharge(secondCharge.id);
+  await undo(reportPreview, '[data-charge-undo]', 'Desfazer envio');
+  assert.equal(await main.locator('[data-charge-details="' + secondCharge.id + '"]').count(), 0);
+  await financeQueue.click();
+  assert.deepEqual(await billingBalances(monthCard), [100_000, 5000]);
+  await assertFinanceBadge('Cobrar', previousMonthCount);
+  await assertFinanceBadge('Receber', openReceiptsCount - 1);
+  await nav('Receber').click();
+  assert.equal(await monthCard.locator('[data-charge-pay="' + secondCharge.id + '"]').count(), 0);
 
   await nav('Agenda').click();
-  await main.getByRole('heading', { name: 'Agenda', exact: true }).waitFor();
+  await waitForView('Agenda');
   await main.getByRole('button', { name: 'Nova aula', exact: true }).click();
   const newLessonSubjects = dialog.locator('[name="subject"] option');
   assert.equal(await newLessonSubjects.filter({ hasText: 'Artes visuais' }).count(), 1);
   assert.equal(await newLessonSubjects.filter({ hasText: 'História da arte' }).count(), 0);
   await dialog.getByRole('button', { name: 'Fechar', exact: true }).click();
-  await main.locator('[data-jump]').fill(past);
-  assert.equal(await weekDay(past).locator('.agenda-week-count').innerText(), '2');
+  await jumpToDate(past);
+  assert.equal(await monthDayCount(past).innerText(), '2');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   await page.screenshot({ path: join(report, 'agenda-celular.png'), fullPage: true });
+
+  const movedDay = addDays(today, 7);
+  const { lessons: [oldSlot] } = await writeAction('lesson.create', {
+    studentId: monthlyStudent.id, subject: 'Matemática', date: movedDay, time: '14:00', duration: 120,
+  });
+  await writeAction('lesson.resolve', {
+    id: oldSlot.id, status: 'rescheduled', replacement: { date: movedDay, time: '15:00' },
+  });
+  await page.reload();
+  await jumpToDate(movedDay);
+  const dayPanel = main.locator('.agenda-day-panel');
+  const dayHistory = dayPanel.locator('[data-day-history]');
+  assert.equal(await monthDayCount(movedDay).innerText(), '1');
+  assert.equal(await dayPanel.locator(':scope > .agenda-events .agenda-event').count(), 1);
+  assert.match(await dayPanel.locator(':scope > .agenda-events').innerText(), /15:00\s+17:00.*Marcada/s);
+  const oldRow = dayHistory.locator('.agenda-event');
+  assert.equal(await oldRow.isVisible(), false);
+  await dayHistory.locator('summary').click();
+  assert.match(await oldRow.innerText(), /14:00\s+16:00.*Remarcada/s);
+
+  await main.getByRole('button', { name: 'Nova aula', exact: true }).click();
+  await dialog.locator('[name="studentId"]').selectOption(monthlyStudent.id);
+  await fill('time', '16:30');
+  const [movedYear, movedMonth, movedDayNumber] = movedDay.split('-');
+  const conflict = `Em ${movedDayNumber}/${movedMonth}/${movedYear}, Carla Exemplo tem aula das 15:00 às 17:00. Escolha outro horário.`;
+  const liveConflict = dialog.locator('[data-conflict]');
+  const saveError = dialog.locator('[data-error]');
+  await liveConflict.getByText(conflict, { exact: true }).waitFor();
+  const beforeConflict = await apiState();
+  await dialog.getByRole('button', { name: 'Salvar na agenda', exact: true }).click();
+  await saveError.getByText(conflict, { exact: true }).waitFor();
+  assert.equal(await liveConflict.isVisible(), false);
+  assert.equal((await apiState()).revision, beforeConflict.revision);
+  await fill('time', '17:00');
+  assert.equal(await liveConflict.isVisible(), false);
+  assert.equal(await saveError.isVisible(), false);
+  await submit();
+  assert.equal(await dayPanel.locator(':scope > .agenda-events .agenda-event').count(), 2);
+
+  await page.locator('.nav [data-view="lessons"]').click();
+  await waitForView('Aulas');
+  await historyTab.click();
+  await historyStudent.fill('Carla');
+  const historyCount = (await apiState()).state.lessons
+    .filter((entry) => entry.studentId === monthlyStudent.id && entry.status !== 'scheduled').length;
+  assert.equal(await main.locator('[data-review]').count(), historyCount);
+  assert.equal(await main.locator('[data-review="' + lessonId + '"]').isVisible(), false);
+
+  await historyStudent.fill('Ana');
+  await main.locator('[data-review="' + original.id + '"]').click();
+  const openUndoReschedule = () => dialog.getByRole('button', { name: 'Desfazer remarcação', exact: true }).click();
+  const undoRescheduleDialog = page.getByRole('dialog', { name: 'Desfazer remarcação', exact: true });
+  const beforeUndoReschedule = await apiState();
+  await openUndoReschedule();
+  assert.match(await undoRescheduleDialog.innerText(), /(?:aula|horário) original/i);
+  assert.match(await undoRescheduleDialog.innerText(), /(?:nova aula|aula substituta|novo horário)/i);
+  await undoRescheduleDialog.getByRole('button', { name: 'Fechar', exact: true }).click();
+  await undoRescheduleDialog.waitFor({ state: 'hidden' });
+  assert.equal((await apiState()).revision, beforeUndoReschedule.revision);
+  await openUndoReschedule();
+  await undoRescheduleDialog.getByRole('button', { name: 'Desfazer remarcação', exact: true }).click();
+  await undoRescheduleDialog.waitFor({ state: 'hidden' });
+  await main.locator('[data-confirm="' + original.id + '"]').waitFor();
+  assert.equal(await main.locator('[data-confirm="' + replacement.id + '"]').isVisible(), false);
+  const afterUndoReschedule = await apiState();
+  assert.equal(afterUndoReschedule.revision, beforeUndoReschedule.revision + 1);
+  const restoredLesson = afterUndoReschedule.state.lessons.find((entry) => entry.id === original.id);
+  assert.equal(restoredLesson.status, 'scheduled');
+  assert.equal(restoredLesson.date, original.date);
+  assert.equal(restoredLesson.time, original.time);
+  assert.equal(restoredLesson.replacementId, undefined);
+  assert.equal(afterUndoReschedule.state.lessons.some((entry) => entry.id === replacement.id), false);
+
+  await settingsNav.click();
+  await waitForView('Ajustes');
+  assert.equal(await main.getByRole('link', { name: 'Baixar JSON', exact: true }).getAttribute('href'), '/api/export');
+  const beforeExcel = await apiState();
+  const excelDownloadEvent = page.waitForEvent('download');
+  await main.getByRole('button', { name: 'Baixar Excel', exact: true }).click();
+  const excelDownload = await excelDownloadEvent;
+  assert.match(excelDownload.suggestedFilename(), /^agenda-sanders-\d{4}-\d{2}-\d{2}\.xlsx$/);
+
+  const excel = await readExcelFile(await excelDownload.path());
+  const sheets = new Map(excel.map(({ sheet, data }) => [sheet, data]));
+  const tables = [
+    ['Alunos', beforeExcel.state.students],
+    ['Contatos', beforeExcel.state.contacts],
+    ['Colégios', beforeExcel.state.schools],
+    ['Aulas', beforeExcel.state.lessons],
+    ['Bloqueios', beforeExcel.state.blocks],
+    ['Cobranças', beforeExcel.state.billingCharges],
+    ['Itens da cobrança', beforeExcel.state.billingCharges.flatMap(charge => charge.items)],
+    ['Recebimentos', beforeExcel.state.payments],
+  ];
+  for (const [name, records] of tables) {
+    const sheet = sheets.get(name);
+    assert.ok(sheet, `A aba ${name} deve estar no Excel`);
+    assert.equal(sheet.length, records.length + 1);
+  }
+  assert.ok(sheets.has('Ajustes'));
+  const anaExported = beforeExcel.state.students.find(student => student.id === studentId);
+  const studentRows = sheets.get('Alunos').slice(1);
+  assert.ok(studentRows.some(row => row.includes(anaExported.name) && row.includes(anaExported.phone)));
+  const [paymentHeaders, ...paymentRows] = sheets.get('Recebimentos');
+  const receivedColumn = paymentHeaders.indexOf('Valor aplicado na aula (R$)');
+  const paymentDateColumn = paymentHeaders.indexOf('Data do recebimento');
+  assert.ok(receivedColumn >= 0 && paymentDateColumn >= 0);
+  assert.ok(paymentRows.some(row => row[receivedColumn] === 10 && row[paymentDateColumn] instanceof Date));
+  assert.ok(excel.every(({ data }) => data.every(row =>
+    row.every(cell => typeof cell !== 'string' || !cell.includes(beforeExcel.state.settings.pix.key)))));
+  assert.equal((await apiState()).revision, beforeExcel.revision);
+
   await page.locator('.mobile-actions [data-logout]').click();
   await page.getByRole('heading', { name: 'Entre na sua agenda' }).waitFor();
   assert.equal((await context.request.get('/api/state')).status(), 401);
   assert.deepEqual(failures, []);
-  console.log('Fluxo no celular aprovado. Feriados, matérias, histórico e cobranças por aluno com PDF por responsável verificados.');
+  console.log(`Fluxo no celular aprovado no perfil ${iphoneProfile} com ${browserChannel}. Agenda, colégios, contatos, cobranças, recebimentos e Excel verificados.`);
 } catch (error) {
   console.error(log.split('\n').slice(-22).join('\n'));
   throw error;

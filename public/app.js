@@ -1,17 +1,28 @@
 import { renderAgenda } from './modules/agenda.js';
 import { renderStudents } from './modules/students.js';
-import { renderPending, renderBilling, renderInsights } from './modules/operations.js';
+import { financeNavCounts, renderLessons, renderBilling, renderReceipts, renderInsights } from './modules/operations.js';
 import { renderSettings } from './modules/settings.js';
-import { dateLabel, e, errors, localDateTime } from './modules/ui.js';
+import { copyPhone, updatePhoneField } from './modules/phone-actions.js';
+import { dateLabel, e, errors, lessonEnded, localDateTime } from './modules/ui.js';
 
 const app = document.querySelector('#app');
 const login = document.querySelector('#login');
 const loading = document.querySelector('#loading');
 const root = document.querySelector('#view');
+const viewTitle = document.querySelector('#view-title');
 const loginForm = document.querySelector('#login-form');
-const renderers = {
-  agenda: renderAgenda, students: renderStudents, pending: renderPending,
-  billing: renderBilling, insights: renderInsights, settings: renderSettings
+const loadingMessage = loading.querySelector('[data-loading-message]');
+const startupError = loading.querySelector('[data-startup-error]');
+const startupRetry = loading.querySelector('[data-retry-startup]');
+const appTitle = document.title;
+const views = {
+  agenda: { title: 'Agenda', render: renderAgenda },
+  students: { title: 'Alunos', render: renderStudents },
+  lessons: { title: 'Aulas', render: renderLessons },
+  billing: { title: 'Cobranças', render: renderBilling },
+  receipts: { title: 'Recebimentos', render: renderReceipts },
+  insights: { title: 'Indicadores', render: renderInsights },
+  settings: { title: 'Ajustes', render: renderSettings }
 };
 let model;
 let route = readRoute();
@@ -19,7 +30,17 @@ let timer;
 
 function readRoute() {
   const [view, query] = location.hash.slice(1).split('?');
-  return { view: Object.hasOwn(renderers, view) ? view : 'agenda', params: Object.fromEntries(new URLSearchParams(query)) };
+  const params = new URLSearchParams(query);
+  if (view === 'schools') {
+    history.replaceState(history.state, '', '#settings?section=schools');
+    return { view: 'settings', params: { section: 'schools' } };
+  }
+  if (view === 'pending') {
+    params.set('tab', 'review');
+    history.replaceState(history.state, '', '#lessons?' + params.toString());
+    return { view: 'lessons', params: Object.fromEntries(params) };
+  }
+  return { view: Object.hasOwn(views, view) ? view : 'agenda', params: Object.fromEntries(params) };
 }
 
 function navigate(view, params = {}) {
@@ -27,8 +48,15 @@ function navigate(view, params = {}) {
   const hash = '#' + view + (query ? '?' + query : '');
   if (hash !== location.hash) history.pushState(null, '', hash);
   route = { view, params };
-  render();
+  const focusTarget = render();
   window.scrollTo({ top: 0 });
+  focusView(focusTarget);
+}
+
+function focusView(target) {
+  if (app.hidden || document.querySelector('dialog[open]')) return;
+  if (target) target.focus();
+  else viewTitle.focus({ preventScroll: true });
 }
 
 function toast(text) {
@@ -48,20 +76,37 @@ function dialog(title, html) {
     '</h2><button type="button" class="icon-btn" aria-label="Fechar">×</button></header><div class="dialog-body">' +
     html + '</div>';
   element.querySelector('.dialog-head button').addEventListener('click', () => element.close());
+  const hitBackdrop = (event) => {
+    if (event.target !== element) return false;
+    const { left, top, right, bottom } = element.getBoundingClientRect();
+    return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
+  };
+  let startedOnBackdrop = false;
+  element.addEventListener('pointerdown', (event) => {
+    startedOnBackdrop = event.isPrimary && event.button === 0 && hitBackdrop(event);
+  });
+  element.addEventListener('pointercancel', () => { startedOnBackdrop = false; });
+  element.addEventListener('click', (event) => {
+    if (startedOnBackdrop && hitBackdrop(event)) element.close();
+    startedOnBackdrop = false;
+  });
   element.addEventListener('close', () => element.remove(), { once: true });
   document.body.append(element);
   element.showModal();
   return element;
 }
 
-function showLogin(error) {
+function showLogin(focus = false) {
+  const wasOpen = !app.hidden;
   model = undefined;
   app.hidden = true;
   loading.hidden = true;
   login.hidden = false;
   root.replaceChildren();
   document.querySelectorAll('dialog[open]').forEach((element) => element.close());
-  errors(loginForm, error);
+  document.title = appTitle;
+  errors(loginForm);
+  if (focus || wasOpen) login.querySelector('h1').focus({ preventScroll: true });
 }
 
 async function api(path, body) {
@@ -86,6 +131,15 @@ async function refresh() {
   }
 }
 
+function setNavCount(view, count, singular, plural) {
+  const link = document.querySelector(`.nav-link[data-view="${view}"]`);
+  const badge = link.querySelector('.nav-count');
+  badge.hidden = count === 0;
+  badge.textContent = count > 99 ? '99+' : String(count);
+  if (count) link.setAttribute('aria-description', count + ' ' + (count === 1 ? singular : plural));
+  else link.removeAttribute('aria-description');
+}
+
 function updateNav() {
   document.querySelectorAll('[data-view].nav-link, .mobile-actions [data-view]').forEach((element) => {
     if (element.dataset.view === route.view) element.setAttribute('aria-current', 'page');
@@ -96,10 +150,12 @@ function updateNav() {
   const date = document.querySelector('.header-date');
   date.dateTime = local.date;
   date.textContent = dateLabel(local.date, { weekday: 'long', day: 'numeric', month: 'long' });
-  const count = model.state.lessons.filter((lesson) => lesson.status === 'scheduled' && lesson.endsAt && Date.parse(lesson.endsAt) <= now.getTime()).length;
-  const badge = document.querySelector('.nav-count');
-  badge.hidden = count === 0;
-  badge.textContent = count > 99 ? '99+' : String(count);
+  const asOf = { today: local.date, localTime: local.time };
+  const count = model.state.lessons.filter((lesson) => lesson.status === 'scheduled' && lessonEnded(lesson, asOf, now.getTime())).length;
+  const { billing, receipts } = financeNavCounts(model.state, local.date);
+  setNavCount('lessons', count, 'aula para confirmar', 'aulas para confirmar');
+  setNavCount('billing', billing, 'aluno a cobrar do mês anterior', 'alunos a cobrar do mês anterior');
+  setNavCount('receipts', receipts, 'cobrança a receber', 'cobranças a receber');
   return local;
 }
 
@@ -128,22 +184,46 @@ async function write(action, data) {
 function render() {
   if (!model) return;
   const local = updateNav();
+  const view = views[route.view];
+  viewTitle.textContent = view.title;
   const ctx = {
     get state() { return model?.state; },
     params: route.params, navigate, refresh, write, redraw: render, toast, dialog,
     today: local.date, localTime: local.time
   };
   root.replaceChildren();
-  renderers[route.view](root, ctx);
+  const focusTarget = view.render(root, ctx);
+  document.title = route.view === 'agenda' ? appTitle : view.title + ' · ' + appTitle;
+  return focusTarget;
 }
 
-async function openApp() {
-  const state = await refresh();
-  if (!state) return;
-  loading.hidden = true;
+function connectionMessage(error) {
+  return error instanceof TypeError ? 'Confira sua conexão e tente novamente.' : error.message;
+}
+
+async function startApp(focus = false) {
+  app.hidden = true;
   login.hidden = true;
+  loading.hidden = false;
+  loadingMessage.hidden = false;
+  startupError.hidden = true;
+  try {
+    await refresh();
+  } catch (error) {
+    if (error.status === 401) {
+      if (focus) login.querySelector('h1').focus({ preventScroll: true });
+      return;
+    }
+    loadingMessage.hidden = true;
+    startupError.querySelector('[data-startup-message]').textContent = connectionMessage(error);
+    startupError.hidden = false;
+    startupRetry.focus({ preventScroll: true });
+    return;
+  }
+  loading.hidden = true;
   app.hidden = false;
-  render();
+  const focusTarget = render();
+  if (focus || focusTarget) focusView(focusTarget);
 }
 
 loginForm.addEventListener('submit', async (event) => {
@@ -151,25 +231,40 @@ loginForm.addEventListener('submit', async (event) => {
   const button = loginForm.querySelector('button[type="submit"]');
   errors(loginForm);
   button.disabled = true;
+  button.textContent = 'Entrando…';
+  button.setAttribute('aria-busy', 'true');
   try {
     await api('login', { key: new FormData(loginForm).get('key') });
     loginForm.reset();
-    await openApp();
+    await startApp(true);
   } catch (error) {
-    errors(loginForm, error);
+    errors(loginForm, connectionMessage(error));
+    loginForm.elements.key.focus();
   } finally {
     button.disabled = false;
+    button.textContent = 'Entrar';
+    button.removeAttribute('aria-busy');
   }
 });
 
 document.querySelectorAll('[data-logout]').forEach((button) => button.addEventListener('click', async () => {
+  button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
   try {
     await api('logout', {});
-    showLogin();
+    showLogin(true);
   } catch (error) {
-    toast(error.message);
+    toast(connectionMessage(error));
+  } finally {
+    button.disabled = false;
+    button.removeAttribute('aria-busy');
   }
 }));
+
+document.addEventListener('click', copyPhone);
+document.addEventListener('input', (event) => {
+  if (event.target.matches('input[type="tel"]')) updatePhoneField(event.target);
+});
 
 app.addEventListener('click', (event) => {
   const link = event.target.closest('a[data-view]');
@@ -177,15 +272,18 @@ app.addEventListener('click', (event) => {
   event.preventDefault();
   navigate(link.dataset.view);
 });
+app.querySelector('[data-skip-content]').addEventListener('click', (event) => {
+  event.preventDefault();
+  if (!app.hidden && !document.querySelector('dialog[open]')) root.focus();
+});
 window.addEventListener('popstate', () => {
   route = readRoute();
-  render();
+  focusView(render());
 });
 window.addEventListener('pageshow', (event) => {
-  if (event.persisted) openApp().catch(showLogin);
+  if (event.persisted) void startApp();
 });
 
-openApp().catch((error) => {
-  if (error.status !== 401) showLogin(error);
-});
+startupRetry.addEventListener('click', () => { void startApp(true); });
+void startApp();
 setInterval(() => { if (model) updateNav(); }, 60_000);

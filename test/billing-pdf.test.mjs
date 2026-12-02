@@ -53,6 +53,23 @@ test('o PDF de uma aula sem matéria registrada cabe em uma página', () => {
   assert.match(Buffer.from(doc.output('arraybuffer')).subarray(0, 8).toString('ascii'), /^%PDF-/)
 })
 
+test('o PDF identifica a taxa de remarcação e a aula substituta em linhas distintas', () => {
+  function UncompressedPdf(options) {
+    return new jsPDF({ ...options, compress: false })
+  }
+
+  const items = [
+    lesson({ status: 'rescheduled', actualDuration: 0, chargeCents: 3000, paidCents: 1000, balanceCents: 2000 }),
+    lesson({ date: '2026-12-01', time: '09:30', chargeCents: 8000, paidCents: 0, balanceCents: 8000 }),
+  ]
+  const doc = createBillingPdf(UncompressedPdf, { payer: 'João Silva', issuedOn: '2026-12-02', items })
+  const pdf = Buffer.from(doc.output('arraybuffer')).toString('latin1')
+
+  assert.match(pdf, /29\/11\/2026 às 14:00[^\n]*Taxa de remarcação/)
+  assert.match(pdf, /01\/12\/2026 às 09:30[^\n]*Realizada/)
+  assert.match(pdf, /R\$ 100,00/)
+})
+
 test('o PDF de vários alunos e títulos longos é gerado em várias páginas', () => {
   const items = Array.from({ length: 40 }, (_, index) => lesson({
     studentId: 'aluno-' + (index % 2),

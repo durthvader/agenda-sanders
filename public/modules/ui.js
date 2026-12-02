@@ -23,6 +23,10 @@ export function e(value) {
   })[character]);
 }
 
+export function searchText(value) {
+  return String(value || '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
+}
+
 export function brl(cents) {
   return moneyFormat.format((Number(cents) || 0) / 100);
 }
@@ -38,14 +42,14 @@ export function moneyInput(cents) {
   return cents == null ? '' : (cents / 100).toFixed(2).replace('.', ',');
 }
 
-export function subjectField(catalog = [], selected = '') {
+export function subjectField(catalog = [], selected = '', { required = false } = {}) {
   const names = new Map(catalog.map((name) => [name.toLocaleLowerCase('pt-BR'), name]));
   if (selected) names.set(selected.toLocaleLowerCase('pt-BR'), selected);
   const subjects = [...names.values()].sort((a, b) => a.localeCompare(b, 'pt-BR'));
   return `<div class="stack wide">
     <label class="field">Matéria
-      <select name="subject">
-        <option value="">Definir depois</option>
+      <select name="subject"${required ? ' required' : ''}>
+        <option value="">${required ? 'Selecione a matéria' : 'Definir depois'}</option>
         ${subjects.map((name) => `<option value="${e(name)}"${selected === name ? ' selected' : ''}>${e(name)}</option>`).join('')}
         <option value="__other_subject__" data-other-subject>Outra matéria</option>
       </select>
@@ -68,15 +72,48 @@ export function connectSubjectField(form) {
   return () => other() ? input.value.trim() : picker.value;
 }
 
+export function validDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return false;
+  const date = new Date(value + 'T12:00:00Z');
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+export function monthRange(month) {
+  const start = month + '-01';
+  if (!validDate(start)) return null;
+  const end = new Date(start + 'T12:00:00Z');
+  end.setUTCMonth(end.getUTCMonth() + 1, 0);
+  return { start, end: end.toISOString().slice(0, 10) };
+}
+
 export function dateLabel(date, options = { day: 'numeric', month: 'short' }) {
   if (!date) return '';
   return new Intl.DateTimeFormat('pt-BR', { ...options, timeZone: 'UTC' }).format(new Date(date.slice(0, 10) + 'T12:00:00Z'));
+}
+
+export function weekdayDateTime(date, time) {
+  const weekday = dateLabel(date, { weekday: 'long' }).replace(/-feira$/, '').replace(/^./, letter => letter.toUpperCase());
+  const dayMonth = dateLabel(date, { day: '2-digit', month: '2-digit' });
+  return `${weekday}, ${dayMonth} às ${time}`;
 }
 
 export function addDays(date, count) {
   const value = new Date(date + 'T12:00:00Z');
   value.setUTCDate(value.getUTCDate() + count);
   return value.toISOString().slice(0, 10);
+}
+
+export function lessonEnded(lesson, { today, localTime }, now = Date.now()) {
+  const end = Date.parse(lesson.endsAt);
+  if (Number.isFinite(end)) return end <= now;
+  if (!validDate(lesson.date) || !/^\d{2}:\d{2}$/.test(lesson.time)) return false;
+  const [hours, minutes] = lesson.time.split(':').map(Number);
+  const total = hours * 60 + minutes + Number(lesson.duration);
+  if (!Number.isFinite(total)) return false;
+  const endDate = addDays(lesson.date, Math.floor(total / 1440));
+  const endTime = String(Math.floor(total % 1440 / 60)).padStart(2, '0') + ':' +
+    String(total % 60).padStart(2, '0');
+  return endDate < today || (endDate === today && endTime <= localTime);
 }
 
 export function localDateTime(timezone, date = new Date()) {

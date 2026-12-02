@@ -1,85 +1,144 @@
 .resolution-form [hidden],
 .dialog-body [data-share][hidden],
 .dialog-body [data-download][hidden],
-.dialog-body [data-preview][hidden],
 .settings-form [hidden] {
   display: none !important;
 }
 
-.operation-row {
+.section-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .24rem;
+  width: min(100%, 23rem);
+  margin-bottom: 1rem;
+  padding: .24rem;
+  border: 1px solid var(--line);
+  border-radius: .8rem;
+  background: var(--surface);
+}
+
+.section-tabs > :is(a, button) {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.operation-row h2,
-.operation-row p,
-.operation-main p {
-  margin: 0;
-}
-
-.operation-main {
-  display: grid;
-  gap: .2rem;
+  justify-content: center;
+  gap: .4rem;
+  min-height: 2.75rem;
+  padding: .35rem .5rem;
   min-width: 0;
+  border: 0;
+  border-radius: .55rem;
+  background: transparent;
+  color: var(--muted);
+  font-size: .92rem;
+  font-weight: 700;
+  text-decoration: none;
 }
 
-.operation-time {
-  font-size: .88rem;
-  font-weight: 650;
-  color: var(--accent);
+.section-tabs > :is(a, button):hover {
+  background: var(--canvas);
 }
 
-.operation-main,
-.operation-row > div,
-.billing-lesson > div {
+.section-tabs > :is([aria-current="page"], [aria-pressed="true"]) {
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.section-tabs-count {
+  min-width: 1.35rem;
+  padding: .06rem .3rem;
+  border-radius: .75rem;
+  background: var(--surface);
+  color: var(--accent-dark);
+  font-size: .78rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.section-tabs > :not([aria-current="page"], [aria-pressed="true"]) .section-tabs-count {
+  background: var(--accent-soft);
+}
+
+.student-status-tabs {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.student-status-tabs > button {
+  gap: .28rem;
+  padding-inline: .3rem;
+}
+
+.card.lesson-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.lesson-list-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .5rem;
+  padding: .55rem .75rem;
+}
+
+.lesson-list-row + .lesson-list-row {
+  border-top: 1px solid var(--line);
+}
+
+.lesson-row-info {
+  display: grid;
+  gap: .1rem;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.operation-side {
+.lesson-row-info h2 {
+  font-size: 1rem;
+}
+
+.lesson-row-time,
+.lesson-row-meta {
+  color: var(--muted);
+  font-size: .8rem;
+}
+
+.lesson-row-meta {
   display: flex;
-  flex: 0 0 auto;
   flex-wrap: wrap;
   align-items: center;
-  gap: .5rem;
-  justify-content: end;
+  gap: .15rem .4rem;
 }
 
-.operation-history {
-  margin-top: 1rem;
+.lesson-row-meta strong {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
 }
 
-.validated-actions {
-  display: grid;
-  gap: .45rem;
-  justify-items: end;
-}
-
-.operation-history summary,
-.payment-history summary,
-.pdf-preview summary {
-  cursor: pointer;
-  font-weight: 650;
-}
-
-.operation-list {
-  margin: .8rem 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.operation-list .list-row {
+.lesson-row-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: .8rem;
-  border-top: 1px solid var(--line);
-  padding: .65rem 0;
+  gap: .35rem;
 }
 
-.operation-list .list-row p {
-  margin: .2rem 0 0;
+.pending-row > [data-row-error] {
+  grid-column: 1 / -1;
+}
+
+.lesson-history-filter,
+.student-search {
+  width: min(100%, 23rem);
+  margin-bottom: .85rem;
+}
+
+.lesson-history-more {
+  display: flex;
+  justify-content: center;
+  margin-top: .75rem;
+}
+
+.payment-history summary {
+  cursor: pointer;
+  font-weight: 650;
 }
 
 .form-fields,
@@ -101,8 +160,7 @@
   display: none;
 }
 
-.adjustment-actions,
-.statement-controls {
+.adjustment-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -119,22 +177,11 @@
 }
 
 .checkbox-label input,
-.billing-lesson input {
+.report-lesson input {
   inline-size: 1.15rem;
   block-size: 1.15rem;
   flex: none;
   accent-color: var(--accent);
-}
-
-.billing-metrics,
-.insight-metrics {
-  display: grid;
-  gap: .75rem;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.insight-metrics {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .metric {
@@ -153,88 +200,219 @@
   overflow-wrap: anywhere;
 }
 
-.metric-note {
-  font-size: .88rem;
-}
-
-.billing-controls,
-.insight-period {
-  margin: .85rem 0;
-}
-
-.billing-controls .billing-filters {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.statement-controls {
+.finance-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 23rem) auto;
   justify-content: space-between;
-  border-top: 1px solid var(--line);
-  padding-top: .8rem;
-  margin-top: .85rem;
+  align-items: end;
+  gap: .65rem 1rem;
+  margin-bottom: .85rem;
 }
 
-.billing-group .card-head {
-  margin-bottom: .7rem;
+.finance-controls .field {
+  min-width: 0;
 }
 
-.billing-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: .92rem;
+.finance-total {
+  display: grid;
+  gap: .15rem;
+  min-width: 0;
+  margin-bottom: .1rem;
+  padding-inline-start: .85rem;
+  border-inline-start: 1px solid var(--line);
+  text-align: end;
 }
 
-.billing-table th,
-.billing-table td {
-  text-align: left;
-  padding: .65rem .5rem;
-  border-bottom: 1px solid var(--line);
+.finance-total > span {
+  font-size: .8rem;
 }
 
-.billing-table thead th {
-  color: var(--muted);
-  font-weight: 650;
+.finance-total > strong {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
-.billing-table td[data-title],
-.billing-table thead th:not(:first-child) {
-  text-align: right;
-  white-space: nowrap;
+.billing-payer-relation > strong {
+  font-size: .95rem;
+  overflow-wrap: anywhere;
 }
 
-.billing-table tr:last-child td,
-.billing-table tbody tr:last-child th {
-  border-bottom: 0;
+.billing-months {
+  display: grid;
+  gap: .8rem;
 }
 
-.billing-table .billing-action {
-  text-align: right;
-}
-
-.billing-table .sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.billing-lesson {
+.billing-month-title {
   display: flex;
   align-items: center;
-  gap: .6rem;
+  gap: .65rem;
+  margin-bottom: .38rem;
+  color: var(--muted);
+  font-size: .82rem;
+  font-weight: 750;
 }
 
-.billing-lesson span {
-  display: block;
-  font-size: .87rem;
-  font-weight: 400;
+.billing-month-title::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
+
+.card.billing-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.billing-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: clamp(.45rem, 2vw, 1rem);
+  padding: .65rem .9rem;
+}
+
+.billing-group + .billing-group {
+  border-top: 1px solid var(--line);
+}
+
+.billing-student {
+  overflow-wrap: anywhere;
+}
+
+.billing-student :is(h2, h3) {
+  font-size: 1rem;
+}
+
+.billing-student p {
   margin-top: .15rem;
+  font-size: .79rem;
+}
+
+.billing-balance {
+  display: grid;
+  justify-items: end;
+  max-width: clamp(5.5rem, 28vw, 10rem);
+  text-align: end;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.btn.billing-row-action,
+.btn.lesson-row-action {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding-inline: clamp(.48rem, 1.6vw, .9rem);
+  font-size: .82rem;
+}
+
+.finance-more {
+  display: flex;
+  justify-content: center;
+  margin-top: .75rem;
+}
+
+.billing-mark-sent {
+  border-top: 1px solid var(--line);
+  padding-top: .7rem;
+}
+
+@media (max-width: 350px) {
+  .lesson-row-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .billing-group {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: .2rem;
+  }
+
+  .billing-student {
+    grid-row: span 2;
+  }
+
+  .billing-balance,
+  .billing-group > .billing-row-action {
+    grid-column: 2;
+    justify-self: end;
+  }
+}
+
+.report-select-all {
+  min-height: 2.75rem;
+  margin-bottom: .25rem;
+}
+
+.report-lesson-list {
+  max-height: min(42dvh, 22rem);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: .7rem;
+  list-style: none;
+}
+
+.report-lesson-list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.report-lesson {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .65rem;
+  min-height: 3.25rem;
+  padding: .45rem .72rem;
+  cursor: pointer;
+  font-size: .91rem;
+}
+
+.report-lesson:hover,
+.report-lesson:focus-within {
+  background: var(--canvas);
+}
+
+.report-lesson small {
+  display: block;
+  color: var(--muted);
+}
+
+.report-lesson > span {
+  overflow-wrap: anywhere;
+}
+
+.report-lesson-amount {
+  text-align: end;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.report-builder-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .65rem;
+  padding-top: .75rem;
+  border-top: 1px solid var(--line);
+}
+
+.report-selection-summary {
+  font-size: .9rem;
+}
+
+.report-builder-footer > .btn {
+  margin-inline-start: auto;
+}
+
+.report-builder-footer > .btn:disabled {
+  cursor: not-allowed;
 }
 
 .statement-meta {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: .6rem .95rem;
   margin: 0;
   padding: .1rem 0 .7rem;
@@ -301,88 +479,218 @@
   white-space: nowrap;
 }
 
-.pdf-preview {
-  padding-top: .15rem;
-}
-
-.pdf-preview iframe {
-  display: block;
-  width: 100%;
-  min-height: 14rem;
-  height: min(52vh, 25rem);
-  margin-top: .6rem;
-  border: 1px solid var(--line);
-  border-radius: .45rem;
-}
-
-.insight-period {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: .75rem;
-}
-
-.insight-period .field-grid {
-  width: min(26rem, 100%);
-}
-
-.insight-period [data-error] {
-  width: 100%;
-}
-
-.insight-ranks {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: .75rem;
-  margin-top: .85rem;
-}
-
-.rank-card h2 {
-  margin: 0 0 .8rem;
-  font-size: 1.08rem;
-}
-
-.ranking {
-  display: grid;
-  gap: .8rem;
-  list-style: none;
+.card.insight-period {
+  width: min(100%, 22rem);
   margin: 0;
   padding: 0;
 }
 
-.ranking li div {
+.insight-period-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.insight-period > summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .65rem;
+  min-height: 2.95rem;
+  padding: .65rem .9rem;
+  border-radius: inherit;
+  list-style: none;
+  cursor: pointer;
+  font-size: .88rem;
+  line-height: 1.35;
+}
+
+.insight-period > summary::-webkit-details-marker {
+  display: none;
+}
+
+.insight-period > summary:hover {
+  background: var(--canvas);
+}
+
+.insight-period > summary > span {
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.insight-period > summary > strong {
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.insight-period > summary::after,
+.insight-year > button::before {
+  content: '';
+  inline-size: .42rem;
+  block-size: .42rem;
+  border: solid var(--accent);
+  border-width: 0 2px 2px 0;
+}
+
+.insight-period > summary::after {
+  margin: -.18rem .18rem 0 .1rem;
+  transform: rotate(45deg);
+}
+
+.insight-period[open] > summary {
+  border-bottom: 1px solid var(--line);
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.insight-period[open] > summary::after {
+  margin-top: .18rem;
+  transform: rotate(225deg);
+}
+
+.insight-period-panel {
+  padding: .75rem .9rem .9rem;
+}
+
+.insight-period-panel > div {
+  display: grid;
+  gap: .65rem;
+}
+
+.insight-year {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  text-align: center;
+}
+
+.insight-year > button {
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  font-size: 0;
+}
+
+.insight-year > button::before {
+  transform: rotate(-45deg);
+}
+
+.insight-year > [data-insight-year='-1']::before {
+  transform: rotate(135deg);
+}
+
+.insight-months {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .35rem;
+}
+
+.insight-months > button {
+  min-height: 2.75rem;
+  padding: .3rem .15rem;
+  border: 1px solid transparent;
+  border-radius: .55rem;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: .9rem;
+  font-weight: 700;
+}
+
+.insight-months > button:hover {
+  background: var(--canvas);
+}
+
+.insight-months > button[aria-pressed='true'] {
+  border-color: var(--accent-soft);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.insight-period-panel .field-grid {
+  gap: .65rem;
+}
+
+.insight-period-panel .btn {
+  justify-self: start;
+}
+
+.insight-dashboard {
+  container: insight-dashboard / inline-size;
+  display: grid;
+  gap: .9rem;
+}
+
+.insight-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: .9rem;
+  background: var(--line);
+}
+
+.insight-metrics .metric {
+  gap: .15rem;
+  padding: .45rem .75rem;
+  background: var(--surface);
+}
+
+.insight-metrics dt {
+  color: var(--muted);
+  font-size: .81rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.insight-metrics dd {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  justify-content: space-between;
-  gap: .7rem;
+  column-gap: .45rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.insight-metrics dd strong {
+  display: block;
+  font-size: clamp(1.18rem, 2vw, 1.6rem);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.025em;
+  line-height: 1.25;
   overflow-wrap: anywhere;
 }
 
-.ranking progress {
-  display: block;
-  margin-top: .25rem;
-  width: 100%;
-  height: .48rem;
-  appearance: none;
-  border: 0;
-  border-radius: .5rem;
-  background: var(--accent-soft);
-  color: var(--accent);
+.metric-rate {
+  color: var(--muted);
+  font-size: .75rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
 }
 
-.ranking progress::-webkit-progress-bar {
-  background: var(--accent-soft);
-  border-radius: .5rem;
+.insight-method {
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: .85rem;
 }
 
-.ranking progress::-webkit-progress-value {
-  background: var(--accent);
-  border-radius: .5rem;
+.insight-method > summary {
+  padding: .72rem 0;
+  cursor: pointer;
+  font-weight: 700;
 }
 
-.ranking progress::-moz-progress-bar {
-  background: var(--accent);
-  border-radius: .5rem;
+.insight-method > ul {
+  max-width: 65ch;
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
+
+.insight-method li + li {
+  margin-top: .35rem;
 }
 
 .settings-card .card-head h2,
@@ -581,13 +889,40 @@
 
 .settings-save {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   align-items: center;
   gap: .6rem;
 }
 
 .settings-save > p {
   margin: 0;
+}
+
+.settings-save:has([data-list-draft]:not([hidden])) {
+  position: sticky;
+  z-index: 2;
+  bottom: .75rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .45rem .65rem;
+  padding: .55rem .7rem;
+  border: 1px solid var(--line);
+  border-radius: .8rem;
+  background: var(--surface);
+}
+
+.settings-save > [data-list-draft] {
+  font-size: .84rem;
+}
+
+.settings-save > [data-error] {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+.settings-save > .actions {
+  grid-column: 2;
+  grid-row: 1;
 }
 
 .settings-backup {
@@ -599,78 +934,56 @@
   margin-top: 1rem;
 }
 
-@media (max-width: 720px) {
-  .insight-ranks,
-  .billing-controls .billing-filters {
-    grid-template-columns: 1fr;
+.settings-backup > .form-error {
+  flex-basis: 100%;
+}
+
+@media (max-width: 900px) {
+  .section-tabs,
+  .lesson-history-filter,
+  .student-search,
+  .card.insight-period {
+    width: 100%;
   }
 
-  .operation-row:not(.list-row) {
-    flex-wrap: wrap;
+  .finance-controls {
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .billing-table thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
-  .billing-table,
-  .billing-table tbody {
-    display: block;
-  }
-
-  .billing-table tr {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    column-gap: .5rem;
-    row-gap: .35rem;
-    padding: .75rem 0;
-    border-top: 1px solid var(--line);
-  }
-
-  .billing-table th,
-  .billing-table td {
-    padding: 0;
-    border: 0;
-  }
-
-  .billing-table th,
-  .billing-table .billing-action {
+  .finance-controls > .field:only-child {
     grid-column: 1 / -1;
   }
 
-  .billing-table td[data-title] {
-    text-align: left;
-    white-space: normal;
-    overflow-wrap: anywhere;
+  .settings-save:has([data-list-draft]:not([hidden])) {
+    bottom: var(--mobile-nav-space, 3.75rem);
   }
 
-  .billing-table td[data-title]::before {
-    display: block;
-    content: attr(data-title);
-    color: var(--muted);
-    font-size: .84rem;
+  .settings-form:has([data-list-draft]:not([hidden])) :is(input, select, button) {
+    scroll-margin-bottom: calc(var(--mobile-nav-space, 3.75rem) + 4rem);
   }
+}
 
-  .billing-table .billing-action {
-    margin-top: .25rem;
+@container insight-dashboard (max-width: 34rem) {
+  .insight-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 540px) {
   .statement-meta {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .statement-meta > :nth-child(3) {
+    grid-column: 1 / -1;
   }
 
   .statement-actions > .btn {
     flex: 1 1 8.5rem;
   }
 
-  .insight-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .statement-actions > .statement-whatsapp {
+    flex-basis: 100%;
   }
 
   .tariff-row {
@@ -713,6 +1026,10 @@
 }
 
 @media (max-width: 365px) {
+  .insight-period-panel .field-grid {
+    grid-template-columns: 1fr;
+  }
+
   .availability-columns,
   .slot-row {
     grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)) 2.35rem;

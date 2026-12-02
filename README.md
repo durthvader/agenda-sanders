@@ -19,15 +19,16 @@ Abra [a agenda local](http://127.0.0.1:8787/) e entre com a chave gerada na prim
 
 ## Uso diário
 
-- Em **Alunos**, vincule os contatos, escolha o parentesco e marque um único responsável financeiro. O app usa esse contato no PDF das novas aulas. Um contato pode ser vinculado a mais de um aluno. Ao inativar um aluno, você preserva as aulas e cobranças existentes e retira o cadastro das opções de novas aulas.
-- Em **Agenda**, escolha um dia ou comece pela ficha do aluno. Escolha a matéria ou use **Definir depois** para preencher na confirmação. A duração inicial é de 90 minutos e pode ser ajustada em blocos de 30 minutos. O preço padrão fica na ficha do aluno e pode ser ajustado por aula. As faixas de disponibilidade mostram quando você costuma dar aulas. Bloqueios e aulas agendadas impedem gravar horários sobrepostos. Uma série semanal salva todas as ocorrências juntas e permite pular datas. Editar uma aula da série altera só aquela ocorrência.
-- Em **Pendências**, confirme a duração real e o valor depois que o horário terminar. Em **Últimas aulas validadas**, use **Editar resultado** para corrigir a matéria, o resultado ou a cobrança. Você pode desfazer a confirmação enquanto a aula estiver sem pagamento e sem remarcação vinculada. Você também pode cancelar ou remarcar pela própria agenda antes do horário. Na remarcação sem taxa, a cobrança fica para a nova aula quando ela for confirmada.
-- Em **Cobranças**, acompanhe o saldo por aluno ou responsável, registre pagamentos até o valor em aberto e selecione as aulas para montar o **Relatório de aulas**. O PDF mostra o período da seleção, o tempo das aulas realizadas e os valores cobrados, recebidos e em aberto. Revise o relatório antes de compartilhar ou baixar. A data do recebimento segue o fuso da agenda.
-- Em **Indicadores**, as aulas entram pelo dia agendado e os pagamentos pelo dia do recebimento. O saldo mostra o que está em aberto hoje nas aulas do período. O ticket médio divide o valor cobrado pelas aulas realizadas pelo número dessas aulas. A taxa de cancelamento divide os cancelamentos pelo total de aulas com resultado registrado.
+- Em **Alunos**, cadastre os contatos na ficha de cada aluno, escolha o parentesco e marque um único responsável financeiro. Para irmãos, cadastre o responsável em cada ficha. O app usa o responsável escolhido no PDF das novas aulas. Ao inativar um aluno, você preserva as aulas e cobranças existentes e retira o cadastro das opções de novas aulas.
+- Em **Agenda**, toque no nome do mês para escolher mês e ano. Escolha o dia no calendário ou comece pela ficha do aluno. Escolha a matéria ou use **Definir depois** para preencher na confirmação. A duração inicial é de 90 minutos e pode ser ajustada em blocos de 30 minutos. O preço padrão fica na ficha do aluno e pode ser ajustado por aula. As faixas de disponibilidade mostram quando você costuma dar aulas. Bloqueios e aulas agendadas impedem gravar horários sobrepostos. Uma série semanal salva todas as ocorrências juntas e permite pular datas. Editar uma aula da série altera só aquela ocorrência.
+- Em **Aulas → A confirmar**, registre o resultado, a duração real e o valor depois que o horário terminar. No **Histórico**, busque pelo nome do aluno e use **Editar resultado**. **Desfazer remarcação** restaura o horário original quando ele estiver livre e retira da agenda a substituta que ainda está marcada. Se a aula tiver uma cobrança ou um pagamento, corrija o registro no histórico de **Cobrar** ou **Receber** primeiro.
+- Em **Cobrar → A cobrar**, escolha as aulas do aluno, gere o PDF e marque o envio. Se você cadastrar uma chave Pix em **Ajustes**, o PDF inclui o QR Code com o saldo selecionado. Consulte os envios na aba **Histórico**.
+- Em **Receber → A receber**, registre o valor e a data quando receber o pagamento de uma cobrança. Um pagamento parcial abate primeiro as aulas mais antigas da seleção. Consulte ou desfaça pagamentos na aba **Histórico**.
+- Em **Resumo**, a data da aula define o período do total, dos pagamentos e do saldo. O ticket médio divide o valor cobrado pelas aulas realizadas pelo número dessas aulas. Os percentuais de cancelamento e remarcação usam o total de aulas com resultado registrado.
 
 A agenda usa o horário de Fortaleza (`America/Fortaleza`).
 
-Em **Ajustes**, abra o ano em **Feriados** para consultar ou editar as datas. A seção **Matérias** controla as opções do seletor de aulas. Depois de adicionar, editar ou remover um item nessas listas, clique em **Salvar ajustes**.
+Em **Ajustes**, abra o ano em **Feriados** para consultar ou editar as datas. A seção **Matérias** controla as opções do seletor de aulas. Depois de editar essas listas, clique em **Salvar ajustes**. Em **Colégios**, cadastre e edite os nomes que aparecem na ficha do aluno.
 
 O app calcula o valor proporcional à duração. Uma aula de 90 minutos a R$ 60 por hora custa R$ 90 antes dos ajustes. Cadastre as datas dos feriados que você quer usar. Se houver mais de um ajuste de preço aplicável, vale o maior percentual. As faixas de horário usam o início da aula. O preço, o ajuste aplicado e o contato financeiro ficam registrados por aula.
 
@@ -42,11 +43,11 @@ npm run test:mobile
 
 `npm test` verifica as regras da agenda. `npm run build` prepara os arquivos estáticos. `npm run check` repete essas verificações e compila o Worker sem publicar.
 
-`npm run test:mobile` usa o Chrome instalado, dados fictícios e um banco D1 temporário. Os resultados ficam em `test-results/`. Para usar o Edge, defina `$env:AGENDA_BROWSER_CHANNEL = 'msedge'` no PowerShell antes de rodar o teste.
+`npm run test:mobile` usa o Chrome instalado, o perfil de iPhone 13 do Playwright, dados fictícios e um banco D1 temporário. Os resultados ficam em `test-results/`. No PowerShell, use `$env:AGENDA_BROWSER_CHANNEL = 'msedge'` para testar com Edge ou `'webkit'` para usar o WebKit do Playwright. Se precisar instalar o WebKit, rode `npx playwright-core install webkit`. Para mudar o perfil, defina `$env:AGENDA_IPHONE_PROFILE = 'iPhone 16'` antes de rodar o teste.
 
 ## Backup e restauração
 
-Em **Ajustes → Exportar dados**, baixe um JSON com os registros. Você pode consultar essa cópia fora da agenda. Para restaurar o banco pelo Wrangler, guarde também uma cópia SQL do D1 em um local protegido. `backups/` fica fora do Git.
+Em **Ajustes → Cópia dos dados**, use **Baixar Excel** para consultar os registros em abas ou **Baixar JSON** para guardar uma cópia completa dos dados da agenda. Para restaurar o banco pelo Wrangler, guarde também uma cópia SQL do D1 em um local protegido. `backups/` fica fora do Git.
 
 ```powershell
 New-Item -ItemType Directory -Path backups -Force | Out-Null
