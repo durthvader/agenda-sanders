@@ -1,4 +1,4 @@
-import { e, brl, dateLabel, defaultLessonDuration, durationInputRules, errors, moneyInput, searchText, valueCents } from './ui.js'
+import { e, brl, dateLabel, defaultLessonDuration, durationInputRules, confirmRemoval, errors, moneyInput, searchText, valueCents } from './ui.js'
 import { phoneActions, phoneField, updatePhoneField } from './phone-actions.js'
 
 let filter = 'active'
@@ -152,6 +152,7 @@ function showStudent(ctx, student, openHistory) {
     </details>
     <div class="actions student-card-actions">
       <button type="button" class="btn subtle" data-edit>Editar ficha</button>
+      <button type="button" class="btn danger" data-remove-student>Excluir aluno</button>
       ${student.active ? '<button type="button" class="btn primary" data-schedule>Agendar aula</button>' : ''}
     </div>`)
   if (months.length) {
@@ -167,6 +168,11 @@ function showStudent(ctx, student, openHistory) {
     renderMonth(months[0])
     picker?.addEventListener('change', () => renderMonth(picker.value))
   }
+  dialog.querySelector('[data-remove-student]').onclick = () => confirmRemoval(ctx, dialog, {
+    title: 'Excluir aluno', action: 'student.delete', id: student.id,
+    description: 'O cadastro e seus contatos serão excluídos permanentemente. Remova todas as aulas do aluno antes de continuar.',
+    message: 'Aluno excluído.'
+  })
   dialog.querySelector('[data-edit]').onclick = () => {
     dialog.close()
     openStudent(ctx, student)
@@ -241,6 +247,10 @@ function openStudent(ctx, student = {}) {
         <h3>Contatos</h3>
         <p class="muted student-payer-hint">Salve o aluno para gravar os contatos desta ficha.</p>
         <div data-contact-fields></div>
+        ${student.id ? `<label class="student-payer-option" data-update-lessons-option hidden>
+          <input type="checkbox" name="updateUnbilledLessons">
+          <span data-update-lessons-label></span>
+        </label>` : ''}
         <details class="student-contact-disclosure" data-new-contact>
           <summary>Cadastrar contato</summary>
           <div class="field-grid">
@@ -267,14 +277,32 @@ function openStudent(ctx, student = {}) {
   const contactPhone = form.elements.namedItem('newContactPhone')
   const contactType = form.elements.namedItem('newContactType')
   const contactArea = form.querySelector('[data-contact-fields]')
+  const updateOption = form.querySelector('[data-update-lessons-option]')
+  const updateCheckbox = form.elements.namedItem('updateUnbilledLessons')
+  const updateLessonChoice = () => {
+    if (!updateOption) return
+    const charged = new Set(ctx.state.billingCharges.filter(charge => !charge.cancelledAt).flatMap(charge => charge.items.map(item => item.id)))
+    const paid = new Set(ctx.state.payments.map(payment => payment.lessonId))
+    const selectedId = financialId || null
+    const count = ctx.state.lessons.filter(lesson => lesson.studentId === student.id &&
+      !charged.has(lesson.id) && !paid.has(lesson.id) && (lesson.payerContactId ?? null) !== selectedId).length
+    updateOption.hidden = count === 0
+    if (!count) updateCheckbox.checked = false
+    updateOption.querySelector('[data-update-lessons-label]').textContent =
+      `Aplicar também a ${count} ${count === 1 ? 'aula ainda não cobrada' : 'aulas ainda não cobradas'}. Cobranças enviadas e aulas com pagamento serão preservadas.`
+  }
   const drawContacts = () => {
     contactArea.innerHTML = contactFields(contacts, financialId)
+    updateLessonChoice()
   }
   const focusType = id => contactArea.querySelector(`[data-contact-type="${CSS.escape(id)}"]`)?.focus()
   contactArea.onchange = event => {
     const field = event.target
     if (field.matches('[data-contact-type]')) contacts.get(field.dataset.contactType).type = field.value
-    else if (field.name === 'financialContactId') financialId = field.value
+    else if (field.name === 'financialContactId') {
+      financialId = field.value
+      updateLessonChoice()
+    }
   }
   contactArea.onclick = event => {
     const button = event.target.closest('button')
@@ -339,6 +367,7 @@ function openStudent(ctx, student = {}) {
       schoolId: data.get('schoolId'),
       active: data.get('active') === 'true',
       duration: Number(data.get('duration')) || defaultLessonDuration,
+      updateUnbilledLessons: !!updateCheckbox?.checked,
       contacts: [...contacts].map(([key, contact]) => ({ ...contact, financial: key === financialId }))
     }
     if (student.id) record.id = student.id

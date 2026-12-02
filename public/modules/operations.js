@@ -555,6 +555,12 @@ async function openStatement(items, ctx, builder, onChanged) {
   const [first] = items;
   if (!first || items.some((item) => item.studentId !== first.studentId || item.payerId !== first.payerId)) return;
   const { studentId, student, payerName: payer, payerContactId } = first;
+  const studentRecord = ctx.state.students.find((item) => item.id === studentId);
+  const currentPayerId = studentRecord?.financialContactId ?? null;
+  const currentPayer = currentPayerId
+    ? ctx.state.contacts.find((contact) => contact.id === currentPayerId && contact.studentId === studentId)?.name
+    : student;
+  const payerChanged = (payerContactId ?? null) !== currentPayerId;
   const recipient = payerContactId
     ? ctx.state.contacts.find((contact) => contact.id === payerContactId && contact.studentId === studentId)
     : ctx.state.students.find((item) => item.id === studentId);
@@ -579,6 +585,7 @@ async function openStatement(items, ctx, builder, onChanged) {
         <div><dt>Destinatário</dt><dd>${e(payer)}</dd></div>
         <div><dt>Período selecionado</dt><dd>${e(period)}</dd></div>
       </dl>
+      ${payerChanged ? `<p class="notice">O destinatário desta cobrança é o responsável registrado na aula. O responsável atual na ficha é ${e(currentPayer || "um contato indisponível")}. Para atualizar aulas ainda não cobradas, edite a ficha do aluno.</p>` : ""}
       <details class="statement-detail">
         <summary>${e(chargeSelectionLabel(reportItems))}</summary>
         <ul class="statement-list">

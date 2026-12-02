@@ -1,5 +1,5 @@
 import { e, brl, dateLabel, addDays, connectSubjectField, defaultLessonDuration, durationInputRules,
-  errors, isLessonDuration, lessonEnded, moneyInput, monthRange, subjectField, validDate, valueCents, weekdayDateTime } from './ui.js'
+  confirmRemoval, errors, isLessonDuration, lessonEnded, moneyInput, monthRange, subjectField, validDate, valueCents, weekdayDateTime } from './ui.js'
 import { openLessonResolution } from './operations.js'
 import { scheduleConflict } from './schedule-conflict.js'
 
@@ -415,7 +415,12 @@ function showLesson(ctx, lesson) {
       ${lesson.tariffName ? `<div><span>Ajuste de preço</span><p>${e(lesson.tariffName)} (${lesson.adjustmentPercent > 0 ? '+' : ''}${e(lesson.adjustmentPercent)}%)</p></div>` : ''}
       ${lesson.reason ? `<div><span>Motivo</span><p>${e(lesson.reason)}</p></div>` : ''}
     </div>
-    <div class="actions agenda-detail-actions">${action}</div>`)
+    <div class="actions agenda-detail-actions">${action}<button type="button" class="btn danger" data-remove-lesson>Excluir aula</button></div>`)
+  dialog.querySelector('[data-remove-lesson]').onclick = () => confirmRemoval(ctx, dialog, {
+    title: 'Excluir aula', action: 'lesson.delete', id: lesson.id,
+    description: 'Esta aula será excluída permanentemente. Antes, desfaça pagamentos, cobranças, resultados e toda a sequência de remarcações vinculados a ela.',
+    message: 'Aula excluída.'
+  })
   dialog.querySelector('[data-edit]')?.addEventListener('click', () => {
     dialog.close()
     openLesson(ctx, lesson)

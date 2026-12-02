@@ -277,6 +277,10 @@ function saveSchool(state, data) {
 
 function saveStudent(state, data, now) {
   const current = data.id ? getRecord(state.students, data.id, 'Aluno') : null
+  if (data.updateUnbilledLessons !== undefined && typeof data.updateUnbilledLessons !== 'boolean') {
+    fail('Confira a opção de atualizar as aulas.')
+  }
+  if (data.updateUnbilledLessons && !current) fail('Salve o aluno antes de atualizar as aulas.')
   const id = current?.id ?? crypto.randomUUID()
   const schoolId = data.schoolId === undefined ? current?.schoolId : data.schoolId
   if (schoolId != null && schoolId !== '') getRecord(state.schools, schoolId, 'Colégio')
@@ -307,6 +311,29 @@ function saveStudent(state, data, now) {
   }
   if (current) Object.assign(current, student)
   else state.students.push(student)
+  if (data.updateUnbilledLessons) {
+    const charged = activeChargeIds(state)
+    const paid = new Set(state.payments.map(payment => payment.lessonId))
+    for (const lesson of state.lessons) {
+      if (lesson.studentId === id && !charged.has(lesson.id) && !paid.has(lesson.id)) {
+        lesson.payerContactId = financialContactId
+      }
+    }
+  }
+  return student
+}
+
+function deleteStudent(state, data) {
+  const student = getRecord(state.students, data.id, 'Aluno')
+  if (state.lessons.some(lesson => lesson.studentId === student.id)) {
+    fail('Remova todas as aulas deste aluno antes de excluir o cadastro.', 409)
+  }
+  if (state.billingCharges.some(charge => charge.studentId === student.id && !charge.cancelledAt) ||
+      state.payments.some(payment => payment.studentId === student.id)) {
+    fail('Desfaça os pagamentos e cobranças deste aluno antes de excluir o cadastro.', 409)
+  }
+  state.contacts = state.contacts.filter(contact => contact.studentId !== student.id)
+  state.students.splice(state.students.indexOf(student), 1)
   return student
 }
 
@@ -450,6 +477,23 @@ function createLesson(state, data) {
   rememberSubject(state, created[0].subject)
   state.lessons.push(...created)
   return { lessons: created }
+}
+
+function deleteLesson(state, data) {
+  const lesson = getRecord(state.lessons, data.id, 'Aula')
+  if (lesson.originalId || lesson.replacementId || lesson.status === 'rescheduled' ||
+      state.lessons.some(other => other.id !== lesson.id && (other.originalId === lesson.id || other.replacementId === lesson.id))) {
+    fail('Desfaça toda a sequência de remarcações antes de excluir a aula, começando pela última.', 409)
+  }
+  ensureLessonResultUnbilled(state, lesson.id)
+  if (state.payments.some(payment => payment.lessonId === lesson.id)) {
+    fail('Desfaça o pagamento desta aula em Receber → Histórico antes de excluí-la.', 409)
+  }
+  if (lesson.status !== 'scheduled') {
+    fail('Desfaça a confirmação do resultado em Aulas → Histórico antes de excluir a aula.', 409)
+  }
+  state.lessons.splice(state.lessons.indexOf(lesson), 1)
+  return lesson
 }
 
 function editLesson(state, data) {
@@ -918,8 +962,10 @@ export function applyAction(state, action, value, now = new Date()) {
   const data = asObject(value)
   switch (action) {
     case 'student.save': return saveStudent(state, data, now)
+    case 'student.delete': return deleteStudent(state, data)
     case 'school.save': return saveSchool(state, data)
     case 'lesson.create': return createLesson(state, data)
+    case 'lesson.delete': return deleteLesson(state, data)
     case 'lesson.edit': return editLesson(state, data)
     case 'lesson.resolve': return resolveLesson(state, data, now)
     case 'lesson.revise': return reviseLesson(state, data, now)

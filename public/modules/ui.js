@@ -131,3 +131,34 @@ export function errors(form, error) {
   output.hidden = !error;
   output.textContent = error?.message ?? error ?? '';
 }
+
+export function confirmRemoval(ctx, parent, { title, description, action, id, message }) {
+  const dialog = ctx.dialog(title, `
+    <form class="stack">
+      <p>${e(description)}</p>
+      <p class="notice" data-error hidden role="alert"></p>
+      <div class="actions">
+        <button class="btn subtle" type="button" data-keep>Voltar</button>
+        <button class="btn danger" type="submit">${e(title)}</button>
+      </div>
+    </form>`)
+  const form = dialog.querySelector('form')
+  const submit = form.querySelector('[type="submit"]')
+  form.querySelector('[data-keep]').onclick = () => dialog.close()
+  form.onsubmit = async event => {
+    event.preventDefault()
+    if (submit.disabled) return
+    submit.disabled = true
+    try {
+      await ctx.write(action, { id })
+      dialog.close()
+      parent.close()
+      ctx.redraw()
+      ctx.toast(message)
+    } catch (error) {
+      errors(form, error)
+    } finally {
+      submit.disabled = false
+    }
+  }
+}
