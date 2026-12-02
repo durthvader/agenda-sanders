@@ -1588,6 +1588,19 @@ try {
   const fixedLessons = fixedState.lessons.filter(lesson => lesson.fixedSeriesId === fixedSeries.id);
   assert.equal(fixedLessons.length, 3);
   assert.equal(fixedState.students.find(student => student.id === fixedStudent.id).isFixed, true);
+  // Uma alteração feita em outro aparelho deve aparecer ao abrir a escala.
+  const updatedStudent = await writeAction('student.save', { id: fixedStudent.id, name: 'Aluno Fixo Sincronizado', duration: 60, rateCents: 6000 });
+  fixedStudent.name = updatedStudent.name;
+  const slowState = async route => { await delay(300); await route.continue(); };
+  await page.route('**/api/state', slowState);
+  await main.locator('[data-fixed-schedule]').click();
+  const syncSemesterKey = `${fixedStart.slice(0, 4)}-${Number(fixedStart.slice(5, 7)) <= 6 ? '1' : '2'}`;
+  await main.locator('[data-semester]').selectOption(syncSemesterKey);
+  await page.waitForFunction(({ id, name }) => {
+    const slot = document.querySelector('[data-series="' + CSS.escape(id) + '"]');
+    return slot?.getAttribute('aria-label')?.includes(name);
+  }, { id: fixedSeries.id, name: fixedStudent.name });
+  await page.unroute('**/api/state', slowState);
   // Pela Agenda, uma ocorrência e o horário semanal têm alcances distintos.
   await page.goto(origin + '/#agenda?date=' + fixedStart);
   const fixedLessonButton = main.locator('[data-lesson="' + fixedLessons[0].id + '"]');

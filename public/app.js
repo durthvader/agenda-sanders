@@ -29,6 +29,12 @@ const views = {
 let model;
 let route = readRoute();
 let timer;
+let stateActivity = 0;
+let writesInFlight = 0;
+let loggingOut = false;
+let fixedRenderedAt;
+let fixedRenderedRevision;
+let fixedSyncDeferred = false;
 
 function readRoute() {
   const [view, query] = location.hash.slice(1).split('?');
@@ -47,6 +53,7 @@ function readRoute() {
 
 function navigate(view, params = {}) {
   if (view === 'students') resetStudentsView();
+  if (view !== 'fixed') fixedSyncDeferred = false;
   const query = new URLSearchParams(params).toString();
   const hash = '#' + view + (query ? '?' + query : '');
   if (hash !== location.hash) history.pushState(null, '', hash);
@@ -54,6 +61,7 @@ function navigate(view, params = {}) {
   const focusTarget = render();
   window.scrollTo({ top: 0 });
   focusView(focusTarget);
+  if (view === 'fixed') void syncFixedView(route);
 }
 
 function focusView(target) {
@@ -93,7 +101,10 @@ function dialog(title, html) {
     if (startedOnBackdrop && hitBackdrop(event)) element.close();
     startedOnBackdrop = false;
   });
-  element.addEventListener('close', () => element.remove(), { once: true });
+  element.addEventListener('close', () => {
+    element.remove();
+    retryDeferredFixedSync();
+  }, { once: true });
   document.body.append(element);
   element.showModal();
   return element;
@@ -101,6 +112,7 @@ function dialog(title, html) {
 
 function showLogin(focus = false) {
   leaveFixedFullscreen();
+  fixedSyncDeferred = false;
   const wasOpen = !app.hidden;
   model = undefined;
   app.hidden = true;
@@ -135,6 +147,60 @@ async function refresh() {
   }
 }
 
+// The scale can remain open while another device changes the agenda. Do not
+// apply a background response over a new visit, an in-flight write or a form.
+async function syncFixedView(visit) {
+  if (!model || app.hidden || document.hidden || visit.view !== 'fixed') return;
+  if (writesInFlight || loggingOut || document.querySelector('dialog[open]')) {
+    fixedSyncDeferred = true;
+    return;
+  }
+  const previous = model;
+  const activity = stateActivity;
+  const viewNode = root.firstElementChild;
+  const sameContext = () => model === previous && route === visit && stateActivity === activity &&
+    root.firstElementChild === viewNode && !app.hidden && !document.hidden && !writesInFlight && !loggingOut;
+  try {
+    const latest = await api('state');
+    if (!sameContext()) {
+      // A concurrent read may have rendered an older revision first. Re-read
+      // for the current view rather than discarding evidence of a newer one.
+      if (model && model !== previous && route === visit && stateActivity === activity &&
+          !writesInFlight && !loggingOut && latest.revision > model.revision) {
+        void syncFixedView(visit);
+      }
+      return;
+    }
+    if (document.querySelector('dialog[open]')) {
+      fixedSyncDeferred = true;
+      return;
+    }
+    fixedSyncDeferred = false;
+    const local = localDateTime(latest.state.settings.timezone);
+    if (latest.revision > previous.revision) {
+      model = latest;
+      render();
+    } else if (fixedRenderedRevision !== previous.revision || fixedRenderedAt !== local.date + 'T' + local.time) {
+      render();
+    }
+  } catch (error) {
+    if (!sameContext()) return;
+    if (document.querySelector('dialog[open]')) {
+      fixedSyncDeferred = true;
+      return;
+    }
+    if (error.status === 401) showLogin(true);
+    else toast('Não foi possível atualizar a escala. Confira a conexão.');
+  }
+}
+
+function retryDeferredFixedSync() {
+  if (!fixedSyncDeferred || !model || app.hidden || document.hidden || writesInFlight || loggingOut ||
+      route.view !== 'fixed' || document.querySelector('dialog[open]')) return;
+  fixedSyncDeferred = false;
+  void syncFixedView(route);
+}
+
 function setNavCount(view, count, singular, plural) {
   const link = document.querySelector(`.nav-link[data-view="${view}"]`);
   const badge = link.querySelector('.nav-count');
@@ -165,6 +231,8 @@ function updateNav() {
 
 async function write(action, data) {
   if (!model) throw new Error('Entre para editar a agenda.');
+  stateActivity += 1;
+  writesInFlight += 1;
   const request = { action, data, revision: model.revision, requestId: crypto.randomUUID() };
   try {
     let response;
@@ -182,6 +250,9 @@ async function write(action, data) {
     if (error.code === 'OUTDATED') await refresh();
     if (error instanceof TypeError) throw new Error('Confira sua conexão. Atualize a agenda antes de repetir a alteração.');
     throw error;
+  } finally {
+    writesInFlight -= 1;
+    retryDeferredFixedSync();
   }
 }
 
@@ -189,16 +260,26 @@ function render() {
   if (!model) return;
   if (route.view !== 'fixed') leaveFixedFullscreen();
   const local = updateNav();
+  if (route.view === 'fixed') {
+    fixedRenderedAt = local.date + 'T' + local.time;
+    fixedRenderedRevision = model.revision;
+  }
   const view = views[route.view];
   viewTitle.textContent = view.title;
   const ctx = {
     get state() { return model?.state; },
-    params: route.params, navigate, refresh, write, redraw: render, toast, dialog,
+    params: route.params, navigate, refresh, write, redraw, toast, dialog,
     today: local.date, localTime: local.time
   };
   root.replaceChildren();
   const focusTarget = view.render(root, ctx);
   document.title = route.view === 'agenda' ? appTitle : view.title + ' · ' + appTitle;
+  return focusTarget;
+}
+
+function redraw() {
+  const focusTarget = render();
+  if (route.view === 'fixed') void syncFixedView(route);
   return focusTarget;
 }
 
@@ -253,6 +334,8 @@ loginForm.addEventListener('submit', async (event) => {
 });
 
 document.querySelectorAll('[data-logout]').forEach((button) => button.addEventListener('click', async () => {
+  stateActivity += 1;
+  loggingOut = true;
   button.disabled = true;
   button.setAttribute('aria-busy', 'true');
   try {
@@ -261,6 +344,8 @@ document.querySelectorAll('[data-logout]').forEach((button) => button.addEventLi
   } catch (error) {
     toast(connectionMessage(error));
   } finally {
+    loggingOut = false;
+    retryDeferredFixedSync();
     button.disabled = false;
     button.removeAttribute('aria-busy');
   }
@@ -283,11 +368,16 @@ app.querySelector('[data-skip-content]').addEventListener('click', (event) => {
 });
 window.addEventListener('popstate', () => {
   route = readRoute();
+  if (route.view !== 'fixed') fixedSyncDeferred = false;
   if (route.view === 'students') resetStudentsView();
   focusView(render());
+  if (route.view === 'fixed') void syncFixedView(route);
 });
 window.addEventListener('pageshow', (event) => {
   if (event.persisted) void startApp();
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && route.view === 'fixed') void syncFixedView(route);
 });
 
 startupRetry.addEventListener('click', () => { void startApp(true); });
