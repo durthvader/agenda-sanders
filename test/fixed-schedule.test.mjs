@@ -53,6 +53,32 @@ test('edição preserva histórico e exceções individuais e só muda aulas fut
   assert.equal(state.fixedSeries[0].segments.length, 2)
 })
 
+test('alterar só a escala preserva integralmente as aulas e permite escolhê-las em uma alteração futura', () => {
+  const { state, create, edit } = setup()
+  const { lessons } = create()
+  const beforeLessons = structuredClone(state.lessons)
+  const result = edit(state.fixedSeries[0], { updateLessons: false })
+  assert.equal(result.changed, 0)
+  assert.equal(result.preserved, 3)
+  assert.deepEqual(state.lessons, beforeLessons)
+  assert.equal(state.fixedSeries[0].segments.at(-1).time, '14:00')
+
+  const next = edit(state.fixedSeries[0], { updateLessons: true, time: '15:00', expectedIds: lessons.slice(1).map(lesson => lesson.id) })
+  assert.equal(next.changed, 3)
+  assert.equal(lessons[0].time, '10:00')
+  assert.ok(lessons.slice(1).every(lesson => lesson.time === '15:00'))
+})
+
+test('atualização das aulas é explícita e protege a revisão das ocorrências', () => {
+  const { state, create, edit } = setup()
+  const { lessons } = create()
+  const before = structuredClone(state)
+  assert.throws(() => edit(state.fixedSeries[0], { updateLessons: 'false' }), { status: 400 })
+  assert.deepEqual(state, before)
+  assert.throws(() => edit(state.fixedSeries[0], { updateLessons: true, expectedIds: [lessons[1].id] }), { status: 409 })
+  assert.deepEqual(state, before)
+})
+
 test('conflitos impedem toda a atualização sem mudar horários ou histórico', () => {
   const { state, run, student, create, edit } = setup()
   const { lessons } = create()

@@ -273,13 +273,19 @@ function openSeries(ctx, { series, segment, student, ended, hasUpcoming }) {
   dialog.querySelector('[data-stop]')?.addEventListener('click', () => stopSeries(ctx, series, dialog))
 }
 
-function editSeries(ctx, series, parent) {
-  const from = ctx.today > series.startDate ? ctx.today : series.startDate
+export function openFixedSeriesEditor(ctx, series, fromDate) {
+  editSeries(ctx, series, null, fromDate)
+}
+
+function editSeries(ctx, series, parent, fromDate) {
+  const earliest = ctx.today > series.startDate ? ctx.today : series.startDate
+  const latest = series.endedOn ? addDays(series.endedOn, -1) : series.endDate
+  const from = fromDate && fromDate >= earliest && fromDate <= latest ? fromDate : earliest
   const segment = visibleSegment(series, from)
   const dialog = ctx.dialog('Editar horário fixo', `
-    <form class="stack"><p class="muted">A mudança vale somente neste semestre, a partir da data escolhida. Aulas passadas, com resultado, cobrança, pagamento ou alteradas individualmente serão preservadas.</p>
+    <form class="stack"><p class="muted">A mudança vale somente neste semestre, a partir da data escolhida.</p>
       <div class="field-grid">
-        <label class="field">A partir de<input type="date" name="from" min="${e(from)}" max="${e(series.endedOn ? addDays(series.endedOn, -1) : series.endDate)}" value="${e(from)}" required></label>
+        <label class="field">A partir de<input type="date" name="from" min="${e(earliest)}" max="${e(latest)}" value="${e(from)}" required></label>
         <label class="field">Dia da semana<select name="weekday">${days.map((day, index) => `<option value="${index}" ${segment.weekday === index ? 'selected' : ''}>${e(day)}</option>`).join('')}</select></label>
         <label class="field">Início<input type="time" name="time" value="${e(segment.time)}" required></label>
         <label class="field">Duração em minutos<input type="number" name="duration" ${durationInputRules(segment.duration)} value="${e(segment.duration)}" required></label>
@@ -288,6 +294,8 @@ function editSeries(ctx, series, parent) {
         <label class="field">Local<select name="location"><option value="presencial" ${segment.location !== 'online' ? 'selected' : ''}>Presencial</option><option value="online" ${segment.location === 'online' ? 'selected' : ''}>Online</option></select></label>
         <label class="field wide" data-address>Endereço<input name="address" maxlength="400" value="${e(segment.address || '')}"></label>
       </div>
+      <label class="field">Próximas aulas<select name="updateLessons"><option value="false">Manter como estão</option><option value="true">Atualizar com o novo horário</option></select></label>
+      <p class="muted">Aulas com resultado, cobrança, pagamento ou alteradas individualmente serão preservadas.</p>
       <p class="notice" data-error hidden role="alert"></p>
       <div class="actions"><button class="btn subtle" type="button" data-back>Voltar</button><button class="btn primary" type="submit">Revisar alteração</button></div>
     </form>`)
@@ -304,8 +312,8 @@ function editSeries(ctx, series, parent) {
     if (!Number.isFinite(rateCents)) return errors(form, 'Informe o valor por hora, como 95,50.')
     const data = { id: series.id, from: values.get('from'), weekday: Number(values.get('weekday')), time: values.get('time'),
       duration: Number(values.get('duration')), rateCents, subject: subject(), location: values.get('location'),
-      address: values.get('location') === 'online' ? '' : values.get('address') }
-    const available = eligible(ctx.state, series, data.from, ctx.today, ctx.localTime)
+      address: values.get('location') === 'online' ? '' : values.get('address'), updateLessons: values.get('updateLessons') === 'true' }
+    const available = data.updateLessons ? eligible(ctx.state, series, data.from, ctx.today, ctx.localTime) : []
     const selected = available.filter(lesson => {
       const day = new Date(lesson.date + 'T00:00:00Z').getUTCDay()
       const date = addDays(lesson.date, data.weekday - day)
@@ -317,10 +325,13 @@ function editSeries(ctx, series, parent) {
     const proposed = proposedConflicts(ctx.state, selected, data)
     const conflicts = proposed.filter(item => item.conflict)
     const futureChanges = series.segments.slice(1).filter(item => item.from >= data.from && item.from > ctx.today).length
-    confirmWrite(ctx, [dialog, parent], { title: 'Confirmar alteração', action: 'fixed.update', data,
-      description: `${selected.length} ${selected.length === 1 ? 'aula será alterada' : 'aulas serão alteradas'} a partir de ${shortDate(data.from)}. ${remaining} ${remaining === 1 ? 'aula será preservada' : 'aulas serão preservadas'} por ser uma exceção ou estar fora do novo período.${futureChanges ? ` ${futureChanges} ${futureChanges === 1 ? 'mudança futura da escala será substituída' : 'mudanças futuras da escala serão substituídas'}.` : ''} Se houver conflito, nenhuma aula será alterada.`,
-      details: [...proposed.map((item, index) => `${shortDate(selected[index].date)} → ${shortDate(item.date)} às ${data.time}${item.conflict ? ' · conflito na agenda' : ''}`),
-        ...preserved.map(lesson => `${shortDate(lesson.date)} às ${lesson.time} · preservada`)],
+    const description = data.updateLessons
+      ? `${selected.length} ${selected.length === 1 ? 'aula será alterada' : 'aulas serão alteradas'} a partir de ${shortDate(data.from)}. ${remaining} ${remaining === 1 ? 'aula será preservada' : 'aulas serão preservadas'} por ser uma exceção ou estar fora do novo período.${futureChanges ? ` ${futureChanges} ${futureChanges === 1 ? 'mudança futura da escala será substituída' : 'mudanças futuras da escala serão substituídas'}.` : ''} Se houver conflito, nenhuma aula será alterada.`
+      : `O horário na escala mudará a partir de ${shortDate(data.from)}. As aulas já agendadas permanecerão como estão.${futureChanges ? ` ${futureChanges} ${futureChanges === 1 ? 'mudança futura da escala será substituída' : 'mudanças futuras da escala serão substituídas'}.` : ''}`
+    confirmWrite(ctx, [dialog, parent].filter(Boolean), { title: 'Confirmar alteração', action: 'fixed.update', data,
+      description,
+      details: data.updateLessons ? [...proposed.map((item, index) => `${shortDate(selected[index].date)} → ${shortDate(item.date)} às ${data.time}${item.conflict ? ' · conflito na agenda' : ''}`),
+        ...preserved.map(lesson => `${shortDate(lesson.date)} às ${lesson.time} · preservada`)] : [],
       blocked: conflicts.length > 0,
       message: result => `Horário atualizado. ${result.changed} ${result.changed === 1 ? 'aula alterada' : 'aulas alteradas'}.` })
   }

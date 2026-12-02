@@ -578,13 +578,15 @@ function updateFixedSeries(state, data, now) {
   const weekday = boundedInteger(data.weekday, 'o dia da semana', 0, 6)
   readTime(data.time, 'o horário da aula')
   const student = getRecord(state.students, series.studentId, 'Aluno')
+  const updateLessons = data.updateLessons === undefined ? true : data.updateLessons
+  if (typeof updateLessons !== 'boolean') fail('Escolha se deseja atualizar as próximas aulas.')
   const eligible = fixedEligible(state, series, from, now)
-  const selected = eligible.map(lesson => {
+  const selected = (updateLessons ? eligible : []).map(lesson => {
     const originalDay = new Date(readDate(lesson.date)).getUTCDay()
     const date = dateFromEpoch(readDate(lesson.date) + (weekday - originalDay) * DAY_MS)
     return { lesson, date }
   }).filter(item => item.date >= from && item.date <= series.endDate && (!series.endedOn || item.date < series.endedOn))
-  ensureExpectedFixedIds(data.expectedIds, selected.map(item => item.lesson))
+  if (updateLessons) ensureExpectedFixedIds(data.expectedIds, selected.map(item => item.lesson))
   const selectedIds = new Set(selected.map(({ lesson }) => lesson.id))
   const preview = { ...state, lessons: state.lessons.filter(lesson => !selectedIds.has(lesson.id)) }
   const changes = selected.map(({ lesson, date }) => {
@@ -600,7 +602,7 @@ function updateFixedSeries(state, data, now) {
   const template = buildLesson(state, { studentId: student.id, date: probeDate, time: data.time,
     duration: data.duration, rateCents: data.rateCents, subject: data.subject, location: data.location, address: data.address }, student)
   for (const { lesson, next } of changes) Object.assign(lesson, next)
-  for (const lesson of eligible) if (!selectedIds.has(lesson.id)) lesson.fixedDetached = true
+  if (updateLessons) for (const lesson of eligible) if (!selectedIds.has(lesson.id)) lesson.fixedDetached = true
   series.segments = [...series.segments.filter(segment => segment.from < from), {
     from, weekday, time: template.time, duration: template.duration, rateCents: template.rateCents,
     subject: template.subject, location: template.location, address: template.address,

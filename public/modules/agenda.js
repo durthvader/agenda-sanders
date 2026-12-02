@@ -1,6 +1,7 @@
 import { e, brl, dateLabel, addDays, connectSubjectField, defaultLessonDuration, durationInputRules,
   confirmRemoval, errors, isLessonDuration, lessonEnded, moneyInput, monthRange, subjectField, validDate, valueCents, weekdayDateTime } from './ui.js'
 import { openLessonResolution } from './operations.js'
+import { openFixedSeriesEditor } from './fixed-schedule.js'
 import { scheduleConflict } from './schedule-conflict.js'
 import { calculateLessonCharge, selectTariff } from './tariffs.js'
 
@@ -403,6 +404,9 @@ function showLesson(ctx, lesson) {
   const address = lesson.address && lesson.location !== 'online' ? `<a class="agenda-address" href="${e(mapsLink(lesson.address))}"
     target="_blank" rel="noopener noreferrer" title="Abrir no Waze">${mapPin}<span>${e(location)}</span></a>` : e(location)
   const edit = isUpcoming(lesson, ctx)
+  const series = (ctx.state.fixedSeries || []).find(item => item.id === lesson.fixedSeriesId && item.studentId === lesson.studentId &&
+    lesson.date >= item.startDate && lesson.date <= item.endDate && (!item.endedOn || lesson.date < item.endedOn))
+  const editSeries = edit && series && !lesson.originalId && !lesson.replacementId
   const pending = lesson.status === 'scheduled' && !edit
   const action = edit
     ? '<button type="button" class="btn primary" data-edit>Editar aula</button><button type="button" class="btn subtle" data-change>Cancelar ou remarcar</button>'
@@ -420,16 +424,25 @@ function showLesson(ctx, lesson) {
       ${lesson.actualDuration != null && lesson.actualDuration !== lesson.duration ? `<div><span>Duração real</span><p>${e(lesson.actualDuration)} min</p></div>` : ''}
       ${lesson.tariffName ? `<div><span>Ajuste de preço</span><p>${e(lesson.tariffName)} (${e(tariffLabel(lesson.adjustmentPercent, lesson.adjustmentCentsPerHour, lesson.adjustmentType))})</p></div>` : ''}
       ${lesson.reason ? `<div><span>Motivo</span><p>${e(lesson.reason)}</p></div>` : ''}
+      ${editSeries ? '<p class="muted">Cancelar, remarcar ou excluir esta aula não altera o horário fixo.</p>' : ''}
     </div>
     <div class="actions agenda-detail-actions">${action}<button type="button" class="btn danger" data-remove-lesson>Excluir aula</button></div>`)
   dialog.querySelector('[data-remove-lesson]').onclick = () => confirmRemoval(ctx, dialog, {
     title: 'Excluir aula', action: 'lesson.delete', id: lesson.id,
-    description: 'Esta aula será excluída permanentemente. Antes, desfaça pagamentos, cobranças, resultados e toda a sequência de remarcações vinculados a ela.',
+    description: `${editSeries ? 'Somente esta aula será excluída; o horário fixo permanece na escala. ' : ''}Esta aula será excluída permanentemente. Antes, desfaça pagamentos, cobranças, resultados e toda a sequência de remarcações vinculados a ela.`,
     message: 'Aula excluída.'
   })
   dialog.querySelector('[data-edit]')?.addEventListener('click', () => {
     dialog.close()
-    openLesson(ctx, lesson)
+    if (!editSeries) return openLesson(ctx, lesson)
+    const choice = ctx.dialog('Editar aula fixa', `
+      <div class="stack"><p>O que deseja alterar?</p>
+        <button type="button" class="btn subtle" data-edit-one>Somente esta aula</button>
+        <button type="button" class="btn subtle" data-edit-fixed>Horário fixo</button>
+        <p class="muted">No horário fixo, você escolhe se as próximas aulas também serão atualizadas.</p>
+      </div>`)
+    choice.querySelector('[data-edit-one]').onclick = () => { choice.close(); openLesson(ctx, lesson) }
+    choice.querySelector('[data-edit-fixed]').onclick = () => { choice.close(); openFixedSeriesEditor(ctx, series, lesson.date) }
   })
   dialog.querySelector('[data-change]')?.addEventListener('click', () => {
     dialog.close()
