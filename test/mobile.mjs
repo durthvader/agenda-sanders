@@ -337,6 +337,37 @@ try {
   assert.match(await dialog.innerText(), /Bruno Exemplo/);
   await dialog.getByRole('button', { name: 'Fechar', exact: true }).click();
 
+  await writeAction('student.save', { ...sibling, financialContactId: null });
+  const selfPaidLesson = await writeAction('lesson.create', {
+    studentId: sibling.id, date: addDays(past, -7), time: '10:00', subject: 'Biologia',
+  });
+  await writeAction('lesson.resolve', { id: selfPaidLesson.lessons[0].id, status: 'completed' });
+  await page.reload();
+  await main.getByRole('heading', { name: 'Cobranças', exact: true }).waitFor();
+  const siblingCard = billingCard.filter({ has: page.getByRole('heading', { name: 'Bruno Exemplo', exact: true }) });
+  assert.equal(await siblingCard.count(), 1);
+  assert.equal(await billingCard.count(), 2);
+  assert.equal(await siblingCard.locator('tbody tr').count(), 2);
+  assert.match(await siblingCard.locator('.card-head').innerText(), /Responsável financeiro · O próprio aluno/);
+  assert.match(await siblingCard.locator('.card-head').innerText(), /R\$\s*120,00 em aberto/);
+  const priorCharge = siblingCard.locator('tbody tr').filter({ hasText: 'Ciências' });
+  assert.match(await priorCharge.innerText(), /Responsável na cobrança · João Exemplo/);
+  assert.equal(await main.locator('[data-statement]').count(), 0);
+  await siblingCard.getByRole('button', { name: 'Relatório · O próprio aluno', exact: true }).click();
+  await main.getByRole('button', { name: 'Revisar relatório (1)', exact: true }).click();
+  await dialog.locator('[data-download]').waitFor();
+  assert.equal(await dialog.locator('.statement-meta dd').first().innerText(), 'Bruno Exemplo');
+  assert.match(await dialog.innerText(), /Biologia/);
+  assert.doesNotMatch(await dialog.innerText(), /Ciências|Ana Exemplo/);
+  await dialog.getByRole('button', { name: 'Fechar', exact: true }).click();
+  await main.locator('[data-payer]').selectOption('c:' + payerId);
+  await main.getByRole('button', { name: 'Revisar relatório (3)', exact: true }).click();
+  await dialog.locator('[data-download]').waitFor();
+  assert.equal(await dialog.locator('.statement-meta dd').first().innerText(), 'João Exemplo');
+  assert.match(await dialog.innerText(), /Ciências/);
+  assert.doesNotMatch(await dialog.innerText(), /Biologia/);
+  await dialog.getByRole('button', { name: 'Fechar', exact: true }).click();
+
   await nav('Agenda').click();
   await main.getByRole('heading', { name: 'Agenda', exact: true }).waitFor();
   await main.getByRole('button', { name: 'Nova aula', exact: true }).click();
@@ -352,7 +383,7 @@ try {
   await page.getByRole('heading', { name: 'Entre na sua agenda' }).waitFor();
   assert.equal((await context.request.get('/api/state')).status(), 401);
   assert.deepEqual(failures, []);
-  console.log('Fluxo no celular aprovado. Feriados por ano, catálogo de matérias, histórico e PDF verificados.');
+  console.log('Fluxo no celular aprovado. Feriados, matérias, histórico e cobranças por aluno com PDF por responsável verificados.');
 } catch (error) {
   console.error(log.split('\n').slice(-22).join('\n'));
   throw error;

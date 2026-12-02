@@ -418,7 +418,11 @@ function openPayment(item, ctx, onSaved) {
   });
 }
 
-function billingTable(items, selectable, checked) {
+function billingPayerLabel(payerId, payerName) {
+  return payerId.startsWith("s:") ? "O próprio aluno" : payerName;
+}
+
+function billingTable(items, currentPayerId, selectable, checked) {
   return `
     <div class="table-wrap">
       <table class="billing-table">
@@ -435,7 +439,11 @@ function billingTable(items, selectable, checked) {
               <div class="billing-lesson">
                 ${selectable && item.balanceCents > 0 ? `
                   <input type="checkbox" data-item="${e(item.id)}" aria-label="Incluir aula de ${e(item.student)} de ${e(dateLabel(item.date))} às ${e(item.time)} no relatório" ${checked.has(item.id) ? "checked" : ""}>` : ""}
-                <div><strong>${e(item.subject || "Aula")}</strong><span class="muted">${e(dateLabel(item.date, fullDate))} às ${e(item.time)}${item.status !== "completed" ? " · " + e(statusLabels[item.status]) : ""}</span></div>
+                <div>
+                  <strong>${e(item.subject || "Aula")}</strong>
+                  <span class="muted">${e(dateLabel(item.date, fullDate))} às ${e(item.time)}${item.status !== "completed" ? " · " + e(statusLabels[item.status]) : ""}</span>
+                  ${item.payerId === currentPayerId ? "" : `<span class="muted">Responsável na cobrança · ${e(billingPayerLabel(item.payerId, item.payerName))}</span>`}
+                </div>
               </div>
             </th>
             <td data-title="Cobrado">${e(brl(item.chargeCents))}</td>
@@ -558,6 +566,8 @@ export function renderBilling(root, ctx) {
   function paint() {
     const entries = ledger(ctx.state);
     const itemLookup = lookup(entries);
+    const studentRecords = lookup(ctx.state.students);
+    const contacts = lookup(ctx.state.contacts);
     const students = [...new Map(entries.map((entry) => [entry.studentId, entry.student]))]
       .sort((a, b) => a[1].localeCompare(b[1], "pt-BR"));
     const payers = [...new Map(entries.map((entry) => [entry.payerId, entry.payerName]))]
@@ -567,17 +577,43 @@ export function renderBilling(root, ctx) {
     const visible = filtered.filter((item) => status === "paid" ? item.balanceCents === 0 :
       status === "all" || item.balanceCents > 0);
     const groups = new Map();
-    const visiblePayers = new Set();
     for (const item of visible) {
-      const key = JSON.stringify([item.studentId, item.payerId]);
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(item);
-      visiblePayers.add(item.payerId);
+      if (!groups.has(item.studentId)) groups.set(item.studentId, []);
+      groups.get(item.studentId).push(item);
     }
-    const selectable = visiblePayers.size === 1 && visible.some((item) => item.balanceCents > 0);
-    const selectableItems = selectable ? visible.filter((item) => item.balanceCents > 0) : [];
+    const openItems = visible.filter((item) => item.balanceCents > 0);
+    const openPayerCount = new Set(openItems.map((item) => item.payerId)).size;
+    const selectable = openPayerCount === 1;
+    const selectableItems = selectable ? openItems : [];
     const allowed = new Set(selectableItems.map((item) => item.id));
     selected = selectionChanged ? new Set([...selected].filter((id) => allowed.has(id))) : new Set(allowed);
+
+    function renderGroup([id, items]) {
+      const payer = contacts.get(studentRecords.get(id)?.financialContactId);
+      const currentPayerId = payer ? "c:" + payer.id : "s:" + id;
+      const reportPayers = openPayerCount > 1 ? [...new Map(items
+        .filter((item) => item.balanceCents > 0)
+        .map((item) => [item.payerId, billingPayerLabel(item.payerId, item.payerName)]))] : [];
+
+      return `
+        <section class="card billing-group">
+          <div class="card-head operation-row">
+            <div>
+              <h2>${e(items[0].student)}</h2>
+              <p class="muted">Responsável financeiro · ${e(billingPayerLabel(currentPayerId, payer?.name))}</p>
+            </div>
+            <div class="operation-side">
+              <p class="muted">${e(brl(sumItems(items, "balanceCents")))} em aberto</p>
+              ${reportPayers.length === 1 ? `
+                <button class="btn subtle" data-payer-group="${e(reportPayers[0][0])}" type="button">Selecionar para relatório</button>` : ""}
+            </div>
+          </div>
+          ${reportPayers.length > 1 ? `
+            <div class="actions">${reportPayers.map(([id, name]) => `
+              <button class="btn subtle" data-payer-group="${e(id)}" type="button">Relatório · ${e(name)}</button>`).join("")}</div>` : ""}
+          ${billingTable(items, currentPayerId, selectable, selected)}
+        </section>`;
+    }
 
     root.innerHTML = `
       <header class="page-head"><div><h1>Cobranças</h1><p class="muted">Confira os saldos e registre os recebimentos.</p></div></header>
@@ -602,21 +638,7 @@ export function renderBilling(root, ctx) {
           </div>` : ""}
       </section>
       <div class="stack">
-        ${groups.size ? [...groups.values()].map((items) => `
-          <section class="card billing-group">
-            <div class="card-head operation-row">
-              <div>
-                <h2>${e(items[0].student)}</h2>
-                <p class="muted">Responsável financeiro · ${e(items[0].payerId.startsWith("s:") ? "O próprio aluno" : items[0].payerName)}</p>
-              </div>
-              <div class="operation-side">
-                <p class="muted">${e(brl(sumItems(items, "balanceCents")))} em aberto</p>
-                ${visiblePayers.size > 1 && items.some((item) => item.balanceCents > 0) ? `
-                  <button class="btn subtle" data-payer-group="${e(items[0].payerId)}" type="button">Selecionar para relatório</button>` : ""}
-              </div>
-            </div>
-            ${billingTable(items, selectable, selected)}
-          </section>`).join("") : `
+        ${groups.size ? [...groups].map(renderGroup).join("") : `
           <section class="card empty"><h2>Nenhuma cobrança neste filtro</h2>
             <p class="muted">As cobranças aparecem após registrar o resultado das aulas.</p>
           </section>`}
