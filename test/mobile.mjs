@@ -1496,6 +1496,12 @@ try {
   assert.equal(await main.locator('.fixed-day-heading').count(), 7);
   assert.equal(await main.locator('.fixed-slot').count(), 0);
   assert.equal(await main.locator('.fixed-scroll').evaluate(element => element.scrollWidth <= element.clientWidth), true);
+  const actionGeometry = await main.locator('.fixed-actions button').evaluateAll(buttons => buttons.map(button => {
+    const box = button.getBoundingClientRect();
+    return { top: box.top, left: box.left, right: box.right, fits: button.scrollWidth <= button.clientWidth };
+  }));
+  assert.equal(new Set(actionGeometry.map(button => button.top)).size, 1);
+  assert.ok(actionGeometry.every(button => button.left >= 0 && button.right <= page.viewportSize().width && button.fits));
   assert.doesNotMatch(await main.innerText(), /Nenhuma aula fixa|Horários livres|Como ler a escala/);
   await main.getByRole('button', { name: 'Tela cheia', exact: true }).click();
   assert.equal(await main.locator('.fixed-day-heading').count(), 7);

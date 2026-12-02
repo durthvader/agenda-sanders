@@ -31,7 +31,8 @@ function setExpanded(value, focus = false) {
   document.body.classList.toggle('fixed-expanded', value)
   const button = document.querySelector('[data-fixed-fullscreen]')
   if (button) {
-    button.textContent = value ? 'Sair da tela cheia' : 'Tela cheia'
+    button.innerHTML = value ? '<span class="fixed-action-long">Sair da tela cheia</span><span class="fixed-action-short">Sair</span>' : 'Tela cheia'
+    button.setAttribute('aria-label', value ? 'Sair da tela cheia' : 'Tela cheia')
     button.setAttribute('aria-pressed', String(value))
     if (focus && !document.querySelector('dialog[open]')) button.focus({ preventScroll: true })
   }
@@ -220,7 +221,7 @@ export function renderFixedSchedule(root, ctx) {
   const pastSemester = selectedSemester < currentSemester
   const visible = entries.filter(entry => !entry.ended || pastSemester || showEnded)
   root.innerHTML = `
-    <div class="page-actions page-create-actions fixed-actions"><button class="btn subtle" type="button" data-back-agenda>Voltar à agenda</button><button class="btn subtle" type="button" data-fixed-fullscreen aria-pressed="${expanded}">${expanded ? 'Sair da tela cheia' : 'Tela cheia'}</button><button class="btn primary" type="button" data-add-fixed>Nova aula fixa</button></div>
+    <div class="page-actions page-create-actions fixed-actions"><button class="btn subtle" type="button" data-back-agenda aria-label="Voltar à agenda"><span class="fixed-action-long">Voltar à agenda</span><span class="fixed-action-short">Agenda</span></button><button class="btn subtle" type="button" data-fixed-fullscreen aria-label="${expanded ? 'Sair da tela cheia' : 'Tela cheia'}" aria-pressed="${expanded}">${expanded ? '<span class="fixed-action-long">Sair da tela cheia</span><span class="fixed-action-short">Sair</span>' : 'Tela cheia'}</button><button class="btn primary" type="button" data-add-fixed>Nova aula fixa</button></div>
     <section class="card fixed-intro">
       <label class="field">Semestre<select data-semester>${options.map(key => `<option value="${e(key)}" ${key === selectedSemester ? 'selected' : ''}>${e(semesterName(key))}</option>`).join('')}</select></label>
     </section>
