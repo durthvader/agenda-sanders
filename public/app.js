@@ -2,6 +2,7 @@ import { renderAgenda } from './modules/agenda.js';
 import { renderStudents } from './modules/students.js';
 import { financeNavCounts, renderLessons, renderBilling, renderReceipts, renderInsights } from './modules/operations.js';
 import { renderSettings } from './modules/settings.js';
+import { renderFixedSchedule } from './modules/fixed-schedule.js';
 import { copyPhone, updatePhoneField } from './modules/phone-actions.js';
 import { dateLabel, e, errors, lessonEnded, localDateTime } from './modules/ui.js';
 
@@ -17,6 +18,7 @@ const startupRetry = loading.querySelector('[data-retry-startup]');
 const appTitle = document.title;
 const views = {
   agenda: { title: 'Agenda', render: renderAgenda },
+  fixed: { title: 'Escala fixa', render: renderFixedSchedule },
   students: { title: 'Alunos', render: renderStudents },
   lessons: { title: 'Aulas', render: renderLessons },
   billing: { title: 'Cobranças', render: renderBilling },
@@ -142,7 +144,7 @@ function setNavCount(view, count, singular, plural) {
 
 function updateNav() {
   document.querySelectorAll('[data-view].nav-link, .mobile-actions [data-view]').forEach((element) => {
-    if (element.dataset.view === route.view) element.setAttribute('aria-current', 'page');
+    if (element.dataset.view === (route.view === 'fixed' ? 'agenda' : route.view)) element.setAttribute('aria-current', 'page');
     else element.removeAttribute('aria-current');
   });
   const now = new Date();

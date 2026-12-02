@@ -34,6 +34,8 @@ test('D1 grava a cobrança e a baixa na mesma revisão e rejeita gravações con
   const payment = { id: 'baixa', chargeId: bill.id, lessonId: 'aula', date: '2026-12-02', amountCents: 6000 }
   before.state.billingCharges.push(bill)
   before.state.payments.push(payment)
+  const fixed = { id: 'fixo', studentId: 'ana', startDate: '2026-12-04', endDate: '2026-12-31', segments: [{ from: '2026-12-04', weekday: 5, time: '10:00', duration: 60 }] }
+  before.state.fixedSeries.push(fixed)
   assert.equal(await commitState(db, before, 'confirmacao'), true)
 
   stale.state.billingCharges.push({ ...bill, id: 'duplicada' })
@@ -45,12 +47,15 @@ test('D1 grava a cobrança e a baixa na mesma revisão e rejeita gravações con
   assert.equal(confirmed.token, 'confirmacao')
   assert.deepEqual(confirmed.state.billingCharges, [bill])
   assert.deepEqual(confirmed.state.payments, [oldPayment, payment])
+  assert.deepEqual(confirmed.state.fixedSeries, [fixed])
 
   confirmed.state.billingCharges[0].cancelledAt = '2026-12-02T16:00:00.000Z'
   confirmed.state.payments = [oldPayment]
+  confirmed.state.fixedSeries = []
   assert.equal(await commitState(db, confirmed, 'correcao'), true)
 
   const corrected = await readState(db)
   assert.equal(corrected.state.billingCharges[0].cancelledAt, '2026-12-02T16:00:00.000Z')
   assert.deepEqual(corrected.state.payments, [oldPayment])
+  assert.deepEqual(corrected.state.fixedSeries, [])
 })

@@ -154,6 +154,7 @@ export function initialState() {
     blocks: [],
     payments: [],
     billingCharges: [],
+    fixedSeries: [],
   }
 }
 
@@ -291,6 +292,15 @@ function saveStudent(state, data, now) {
 
   const active = data.active ?? current?.active ?? true
   if (typeof active !== 'boolean') fail('Escolha a situação do aluno.')
+  const isFixed = data.isFixed ?? current?.isFixed ?? false
+  if (typeof isFixed !== 'boolean') fail('Confira a marcação de aluno fixo.')
+  const today = localParts(now.getTime(), state.settings.timezone).date
+  if (!isFixed && current?.isFixed && state.fixedSeries.some(series => {
+    const firstActive = today > series.startDate ? today : series.startDate
+    return series.studentId === id && series.endDate >= firstActive && (!series.endedOn || series.endedOn > firstActive)
+  })) {
+    fail('Encerre os horários fixos ativos na escala antes de desmarcar o aluno fixo.', 409)
+  }
   const student = {
     id,
     createdAt: current?.createdAt ?? now.toISOString(),
@@ -299,6 +309,7 @@ function saveStudent(state, data, now) {
     phone: optionalText(data.phone, 'o telefone do aluno', 40),
     address: optionalText(data.address, 'o endereço do aluno', 400),
     active,
+    isFixed,
     contactIds,
     contactTypes,
     financialContactId,
@@ -334,6 +345,7 @@ function deleteStudent(state, data) {
     fail('Desfaça os pagamentos e cobranças deste aluno antes de excluir o cadastro.', 409)
   }
   state.contacts = state.contacts.filter(contact => contact.studentId !== student.id)
+  state.fixedSeries = state.fixedSeries.filter(series => series.studentId !== student.id)
   state.students.splice(state.students.indexOf(student), 1)
   return student
 }
@@ -439,12 +451,21 @@ function buildLesson(state, data, student, { current, previousDuration = current
   }
 }
 
-function createLesson(state, data) {
+function createLesson(state, data, now) {
   const student = getRecord(state.students, data.studentId, 'Aluno')
   if (!student.active) fail('Escolha um aluno ativo para marcar a aula.', 409)
   const firstDate = readDate(data.date)
-  const repeatWeeks = boundedInteger(data.repeatWeeks ?? 1, 'a quantidade de semanas', 1, 104)
-  const seriesId = repeatWeeks > 1 ? crypto.randomUUID() : null
+  const fixed = data.fixedUntil !== undefined
+  let repeatWeeks
+  if (fixed) {
+    const endDate = readDate(data.fixedUntil)
+    const today = localParts(now.getTime(), state.settings.timezone).date
+    const semesterEnd = `${data.date.slice(0, 4)}-${Number(data.date.slice(5, 7)) <= 6 ? '06-30' : '12-31'}`
+    if (data.date < today) fail('Escolha uma data inicial de hoje em diante para a aula fixa.')
+    if (endDate < firstDate || data.fixedUntil > semesterEnd) fail('Escolha uma data final dentro do mesmo semestre.')
+    repeatWeeks = Math.floor((endDate - firstDate) / (7 * DAY_MS)) + 1
+  } else repeatWeeks = boundedInteger(data.repeatWeeks ?? 1, 'a quantidade de semanas', 1, 104)
+  const seriesId = repeatWeeks > 1 || fixed ? crypto.randomUUID() : null
   const dates = Array.from({ length: repeatWeeks }, (_, index) => dateFromEpoch(firstDate + index * 7 * DAY_MS))
   const exceptions = new Set(arrayField(data.exceptions ?? [], 'as datas de exceção', 104))
   for (const date of exceptions) {
@@ -452,16 +473,28 @@ function createLesson(state, data) {
   }
   const created = dates.filter(date => !exceptions.has(date)).map(date => {
     const lesson = buildLesson(state, { ...data, date }, student)
+    if (fixed && savedLessonTime(lesson, state.settings.timezone).start <= now.getTime()) fail('Escolha um horário futuro para a primeira aula fixa.', 409)
     const advice = seriesId
       ? `Ajuste o horário da série ou pule a ocorrência de ${date.split('-').reverse().join('/')}.`
       : undefined
     ensureFree(state, savedLessonTime(lesson, state.settings.timezone), { advice })
     if (seriesId) lesson.seriesId = seriesId
+    if (fixed) lesson.fixedSeriesId = seriesId
     return lesson
   })
   if (!created.length) fail('Mantenha pelo menos uma data na agenda.')
   rememberSubject(state, created[0].subject)
   state.lessons.push(...created)
+  if (fixed) {
+    const first = created[0]
+    state.fixedSeries.push({
+      id: seriesId, studentId: student.id, startDate: data.date, endDate: data.fixedUntil,
+      segments: [{ from: data.date, weekday: new Date(firstDate).getUTCDay(), time: first.time,
+        duration: first.duration, rateCents: first.rateCents, subject: first.subject,
+        location: first.location, address: first.address }],
+    })
+    student.isFixed = true
+  }
   return { lessons: created }
 }
 
@@ -493,7 +526,86 @@ function editLesson(state, data) {
   ensureFree(state, savedLessonTime(lesson, state.settings.timezone), { lessonId: current.id })
   rememberSubject(state, lesson.subject, current.subject)
   Object.assign(current, lesson)
+  if (current.fixedSeriesId) current.fixedDetached = true
   return current
+}
+
+function fixedEligible(state, series, from, now) {
+  const billed = activeChargeIds(state)
+  const paid = new Set(state.payments.map(payment => payment.lessonId))
+  return state.lessons.filter(lesson => lesson.fixedSeriesId === series.id && lesson.date >= from && lesson.date <= series.endDate &&
+    (!series.endedOn || lesson.date < series.endedOn) &&
+    lesson.status === 'scheduled' && !lesson.fixedDetached && !lesson.originalId && !lesson.replacementId &&
+    !state.lessons.some(other => other.id !== lesson.id && (other.originalId === lesson.id || other.replacementId === lesson.id)) &&
+    !billed.has(lesson.id) && !paid.has(lesson.id) && savedLessonTime(lesson, state.settings.timezone).start > now.getTime())
+}
+
+function fixedFrom(state, series, value, now) {
+  readDate(value)
+  const today = localParts(now.getTime(), state.settings.timezone).date
+  if (value < today || value < series.startDate || value > series.endDate || (series.endedOn && value >= series.endedOn)) {
+    fail('Escolha uma data de hoje em diante dentro do período ativo deste horário fixo.', 409)
+  }
+  return value
+}
+
+function ensureExpectedFixedIds(expected, lessons) {
+  const ids = arrayField(expected, 'as aulas da revisão', 104)
+  if (ids.some(id => typeof id !== 'string') || ids.length !== lessons.length ||
+      new Set(ids).size !== ids.length || lessons.some(lesson => !ids.includes(lesson.id))) {
+    fail('As aulas a alterar mudaram. Reabra a escala e revise a operação novamente.', 409)
+  }
+}
+
+function updateFixedSeries(state, data, now) {
+  const series = getRecord(state.fixedSeries, data.id, 'Horário fixo')
+  const from = fixedFrom(state, series, data.from, now)
+  const weekday = boundedInteger(data.weekday, 'o dia da semana', 0, 6)
+  readTime(data.time, 'o horário da aula')
+  const student = getRecord(state.students, series.studentId, 'Aluno')
+  const eligible = fixedEligible(state, series, from, now)
+  const selected = eligible.map(lesson => {
+    const originalDay = new Date(readDate(lesson.date)).getUTCDay()
+    const date = dateFromEpoch(readDate(lesson.date) + (weekday - originalDay) * DAY_MS)
+    return { lesson, date }
+  }).filter(item => item.date >= from && item.date <= series.endDate && (!series.endedOn || item.date < series.endedOn))
+  ensureExpectedFixedIds(data.expectedIds, selected.map(item => item.lesson))
+  const selectedIds = new Set(selected.map(({ lesson }) => lesson.id))
+  const preview = { ...state, lessons: state.lessons.filter(lesson => !selectedIds.has(lesson.id)) }
+  const changes = selected.map(({ lesson, date }) => {
+    const next = buildLesson(state, { ...lesson, date, time: data.time, duration: data.duration,
+      rateCents: data.rateCents, subject: data.subject, location: data.location, address: data.address }, student, { current: lesson })
+    if (savedLessonTime(next, state.settings.timezone).start <= now.getTime()) fail('Escolha um horário futuro para as aulas alteradas.', 409)
+    ensureFree(preview, savedLessonTime(next, state.settings.timezone), { advice: 'Nenhuma aula foi alterada. Resolva o conflito e tente novamente.' })
+    preview.lessons.push(next)
+    return { lesson, next }
+  })
+  // Validate the proposed template even when all existing occurrences are exceptions.
+  const probeDate = selected[0]?.date ?? from
+  const template = buildLesson(state, { studentId: student.id, date: probeDate, time: data.time,
+    duration: data.duration, rateCents: data.rateCents, subject: data.subject, location: data.location, address: data.address }, student)
+  for (const { lesson, next } of changes) Object.assign(lesson, next)
+  for (const lesson of eligible) if (!selectedIds.has(lesson.id)) lesson.fixedDetached = true
+  series.segments = [...series.segments.filter(segment => segment.from < from), {
+    from, weekday, time: template.time, duration: template.duration, rateCents: template.rateCents,
+    subject: template.subject, location: template.location, address: template.address,
+  }]
+  rememberSubject(state, template.subject)
+  return { changed: changes.length, preserved: state.lessons.filter(lesson => lesson.fixedSeriesId === series.id && lesson.date >= from && !selectedIds.has(lesson.id)).length }
+}
+
+function stopFixedSeries(state, data, now) {
+  const series = getRecord(state.fixedSeries, data.id, 'Horário fixo')
+  const from = fixedFrom(state, series, data.from, now)
+  if (typeof data.removeFuture !== 'boolean') fail('Escolha o que fazer com as próximas aulas.')
+  const eligible = fixedEligible(state, series, from, now)
+  if (data.removeFuture) {
+    ensureExpectedFixedIds(data.expectedIds, eligible)
+    const removed = new Set(eligible.map(lesson => lesson.id))
+    state.lessons = state.lessons.filter(lesson => !removed.has(lesson.id))
+  }
+  series.endedOn = from
+  return { removed: data.removeFuture ? eligible.length : 0 }
 }
 
 function resolveLesson(state, data, now) {
@@ -952,12 +1064,14 @@ export function applyAction(state, action, value, now = new Date()) {
     case 'student.save': return saveStudent(state, data, now)
     case 'student.delete': return deleteStudent(state, data)
     case 'school.save': return saveSchool(state, data)
-    case 'lesson.create': return createLesson(state, data)
+    case 'lesson.create': return createLesson(state, data, now)
     case 'lesson.delete': return deleteLesson(state, data)
     case 'lesson.edit': return editLesson(state, data)
     case 'lesson.resolve': return resolveLesson(state, data, now)
     case 'lesson.revise': return reviseLesson(state, data, now)
     case 'lesson.undoReschedule': return undoReschedule(state, data)
+    case 'fixed.update': return updateFixedSeries(state, data, now)
+    case 'fixed.stop': return stopFixedSeries(state, data, now)
     case 'block.save': return saveBlock(state, data)
     case 'block.delete': return deleteBlock(state, data)
     case 'payment.add': return addPayment(state, data, now)

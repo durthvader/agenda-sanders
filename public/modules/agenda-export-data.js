@@ -117,11 +117,12 @@ export function agendaWorkbook(state) {
       ['Responsável financeiro', 27], ['Duração padrão (min)', 23], ['Valor por hora (R$)', 21, 'currency'],
       ['Local padrão', 16], ['Data do cadastro', 19, 'date'], ['ID do aluno', 38], ['ID do colégio', 38],
       ['ID do responsável', 38],
+      ['Aluno fixo', 15],
     ], students.map(student => [
       student.name, student.active ? 'Ativo' : 'Inativo', schoolById.get(student.schoolId)?.name,
       student.phone, student.address, payerName(student.financialContactId, student.id),
       student.duration, amount(student.rateCents), labelFor(locations, student.location),
-      timestampDate(student.createdAt, timezone), student.id, student.schoolId, student.financialContactId,
+      timestampDate(student.createdAt, timezone), student.id, student.schoolId, student.financialContactId, student.isFixed ? 'Sim' : 'Não',
     ])),
     sheet('Contatos', [
       ['Contato', 28], ['Aluno', 28], ['Parentesco', 17], ['Telefone', 19],
@@ -150,6 +151,7 @@ export function agendaWorkbook(state) {
       ['ID da aula', 38], ['ID do aluno', 38], ['ID do responsável', 38], ['ID da série', 38],
       ['ID da aula original', 38], ['ID da aula substituta', 38],
       ['Acréscimo por hora (R$)', 25, 'currency'],
+      ['ID do horário fixo', 38], ['Alterada individualmente', 24],
     ], lessons.map(lesson => {
       const received = receivedByLesson.get(lesson.id) ?? 0;
       const charged = lesson.chargeCents;
@@ -163,8 +165,19 @@ export function agendaWorkbook(state) {
         labelFor(cancellationTypes, lesson.cancelledBy), lesson.reason,
         lesson.id, lesson.studentId, lesson.payerContactId, lesson.seriesId, lesson.originalId, lesson.replacementId,
         lesson.adjustmentType === 'fixed' ? amount(lesson.adjustmentCentsPerHour) : null,
+        lesson.fixedSeriesId, lesson.fixedSeriesId ? (lesson.fixedDetached ? 'Sim' : 'Não') : null,
       ];
     })),
+    sheet('Horários fixos', [
+      ['Aluno', 28], ['Início do período', 20, 'date'], ['Fim do período', 20, 'date'],
+      ['Encerrado a partir de', 23, 'date'], ['Horário válido desde', 23, 'date'], ['Dia da semana', 19],
+      ['Horário', 12], ['Duração (min)', 19], ['Matéria', 22], ['Valor por hora (R$)', 22, 'currency'],
+      ['Local', 16], ['Endereço', 43], ['ID do horário fixo', 38], ['ID do aluno', 38],
+    ], (state.fixedSeries ?? []).flatMap(series => series.segments.map(segment => [
+      studentById.get(series.studentId)?.name, excelDate(series.startDate), excelDate(series.endDate),
+      excelDate(series.endedOn), excelDate(segment.from), weekdays[segment.weekday], segment.time, segment.duration,
+      segment.subject, amount(segment.rateCents), labelFor(locations, segment.location), segment.address, series.id, series.studentId,
+    ]))),
     sheet('Bloqueios', [
       ['Data', 14, 'date'], ['Tipo', 15], ['Início', 12], ['Fim', 23], ['Motivo', 43], ['ID do bloqueio', 38],
     ], blocks.map(block => {

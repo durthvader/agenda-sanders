@@ -52,6 +52,7 @@ function studentRow(student, ctx, showStatus) {
       <div class="student-row-info">
         <div class="student-row-heading">
           <button type="button" class="agenda-text-btn" data-student="${e(student.id)}">${e(student.name)}</button>
+          ${student.isFixed ? '<span class="badge">Fixo</span>' : ''}
           ${showStatus ? `<span class="badge agenda-status ${student.active ? 'is-active' : 'is-inactive'}">${student.active ? 'Ativo' : 'Inativo'}</span>` : ''}
         </div>
         <p class="muted student-row-meta">${details.length ? e(details.join(' · ')) : phoneActions(student.phone) || 'Ficha do aluno'}</p>
@@ -133,6 +134,7 @@ function showStudent(ctx, student, openHistory) {
   const dialog = ctx.dialog(student.name, `
     <div class="agenda-lesson-detail student-detail">
       <div><span>Cadastro</span><p>${e(savedDate(student, ctx))} · ${student.active ? 'Ativo' : 'Inativo'}</p></div>
+      ${student.isFixed ? '<div><span>Frequência</span><p>Aluno fixo</p></div>' : ''}
       ${student.phone ? `<div><span>Telefone</span><p>${phoneActions(student.phone)}</p></div>` : ''}
       ${student.address ? `<div><span>Endereço</span><p>${e(student.address)}</p></div>` : ''}
       ${school ? `<div><span>Colégio</span><p>${e(school.name)}</p></div>` : ''}
@@ -152,6 +154,7 @@ function showStudent(ctx, student, openHistory) {
     </details>
     <div class="actions student-card-actions">
       <button type="button" class="btn subtle" data-edit>Editar ficha</button>
+      ${student.isFixed ? '<button type="button" class="btn subtle" data-fixed-schedule>Ver escala fixa</button>' : ''}
       <button type="button" class="btn danger" data-remove-student>Excluir aluno</button>
       ${student.active ? '<button type="button" class="btn primary" data-schedule>Agendar aula</button>' : ''}
     </div>`)
@@ -172,6 +175,10 @@ function showStudent(ctx, student, openHistory) {
     title: 'Excluir aluno', action: 'student.delete', id: student.id,
     description: 'O cadastro e seus contatos serão excluídos permanentemente. Remova todas as aulas do aluno antes de continuar.',
     message: 'Aluno excluído.'
+  })
+  dialog.querySelector('[data-fixed-schedule]')?.addEventListener('click', () => {
+    dialog.close()
+    ctx.navigate('fixed')
   })
   dialog.querySelector('[data-edit]').onclick = () => {
     dialog.close()
@@ -227,6 +234,8 @@ function openStudent(ctx, student = {}) {
           <option value="true" ${student.active !== false ? 'selected' : ''}>Ativo</option>
           <option value="false" ${student.active === false ? 'selected' : ''}>Inativo</option>
         </select></label>
+        <div class="field wide"><label class="checkbox-label"><input type="checkbox" name="isFixed" ${student.isFixed ? 'checked' : ''}> Aluno fixo</label>
+          <small class="muted">O horário aparece na escala depois de criar uma aula fixa na agenda.</small></div>
         <label class="field wide">Endereço<input name="address" maxlength="400" value="${e(student.address || '')}" autocomplete="off"></label>
         <div class="field wide">
           <label for="student-school">Colégio</label>
@@ -366,6 +375,7 @@ function openStudent(ctx, student = {}) {
       name: data.get('name'), phone: data.get('phone'), address: data.get('address'),
       schoolId: data.get('schoolId'),
       active: data.get('active') === 'true',
+      isFixed: data.has('isFixed'),
       duration: Number(data.get('duration')) || defaultLessonDuration,
       updateUnbilledLessons: !!updateCheckbox?.checked,
       contacts: [...contacts].map(([key, contact]) => ({ ...contact, financial: key === financialId }))

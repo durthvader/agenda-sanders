@@ -1,0 +1,126 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { applyAction, initialState } from '../src/domain.mjs'
+import { agendaWorkbook } from '../public/modules/agenda-export-data.js'
+
+function setup() {
+  const state = initialState()
+  const now = new Date('2026-12-02T12:00:00Z')
+  const run = (action, data) => applyAction(state, action, data, now)
+  const student = run('student.save', { name: 'Nicole', duration: 60, rateCents: 6000 })
+  const create = (extra = {}) => run('lesson.create', { studentId: student.id, date: '2026-12-04', time: '10:00', subject: 'Matemática', fixedUntil: '2026-12-31', ...extra })
+  const edit = (series, extra = {}) => run('fixed.update', { id: series.id, from: '2026-12-05', weekday: 1, time: '14:00', duration: 90, rateCents: 6000, subject: 'Matemática', location: 'presencial', address: '', ...extra })
+  return { state, run, student, create, edit }
+}
+
+test('aula fixa cria ocorrências vinculadas dentro do semestre e marca o aluno', () => {
+  const { state, student, create, run } = setup()
+  const { lessons } = create({ exceptions: ['2026-12-18'] })
+  assert.deepEqual(lessons.map(l => l.date), ['2026-12-04', '2026-12-11', '2026-12-25'])
+  assert.ok(lessons.every(l => l.fixedSeriesId === state.fixedSeries[0].id))
+  assert.equal(student.isFixed, true)
+  assert.throws(() => run('student.save', { ...student, isFixed: false }), { status: 409 })
+  const before = structuredClone(state)
+  assert.throws(() => create({ fixedUntil: '2027-01-01' }), { status: 400 })
+  assert.deepEqual(state, before)
+})
+
+test('edição preserva histórico e exceções individuais e só muda aulas futuras elegíveis', () => {
+  const { state, run, create, edit } = setup()
+  const { lessons } = create()
+  run('lesson.edit', { id: lessons[1].id, time: '11:00' })
+  run('lesson.resolve', { id: lessons[2].id, status: 'cancelled', cancelledBy: 'student' })
+  const result = edit(state.fixedSeries[0], { expectedIds: [lessons[3].id] })
+  assert.equal(result.changed, 1)
+  assert.equal(lessons[0].date, '2026-12-04')
+  assert.equal(lessons[1].time, '11:00')
+  assert.equal(lessons[2].status, 'cancelled')
+  assert.equal(lessons[3].date, '2026-12-21')
+  assert.equal(lessons[3].time, '14:00')
+  assert.equal(state.fixedSeries[0].segments.length, 2)
+})
+
+test('conflitos impedem toda a atualização sem mudar horários ou histórico', () => {
+  const { state, run, student, create, edit } = setup()
+  const { lessons } = create()
+  run('lesson.create', { studentId: student.id, date: '2026-12-14', time: '14:00' })
+  const before = structuredClone(state)
+  assert.throws(() => edit(state.fixedSeries[0], { expectedIds: lessons.slice(1).map(l => l.id) }), { status: 409 })
+  assert.deepEqual(state, before)
+})
+
+test('encerrar pode preservar ou remover só ocorrências futuras elegíveis', () => {
+  const { state, run, student, create } = setup()
+  const { lessons } = create()
+  run('lesson.edit', { id: lessons[2].id, time: '11:00' })
+  run('fixed.stop', { id: state.fixedSeries[0].id, from: '2026-12-05', removeFuture: true, expectedIds: [lessons[1].id, lessons[3].id] })
+  assert.deepEqual(state.lessons.map(l => l.id), [lessons[0].id, lessons[2].id])
+  assert.equal(state.fixedSeries[0].endedOn, '2026-12-05')
+  assert.throws(() => run('student.save', { ...student, isFixed: false }), { status: 409 })
+})
+
+test('não altera aulas com cobrança, pagamento ou vínculo de remarcação', () => {
+  const { state, create, edit } = setup()
+  const { lessons } = create()
+  state.billingCharges.push({ id: 'charge', items: [{ id: lessons[1].id }] })
+  state.payments.push({ id: 'payment', lessonId: lessons[2].id, amountCents: 100 })
+  const result = edit(state.fixedSeries[0], { expectedIds: [lessons[3].id] })
+  assert.equal(result.changed, 1)
+  assert.equal(lessons[1].time, '10:00')
+  assert.equal(lessons[2].time, '10:00')
+  assert.equal(lessons[3].time, '14:00')
+})
+
+test('se as aulas revisadas mudarem, a operação é rejeitada sem alterações', () => {
+  const { state, create, edit } = setup()
+  const { lessons } = create()
+  const before = structuredClone(state)
+  assert.throws(() => edit(state.fixedSeries[0], { expectedIds: [lessons[1].id] }), { status: 409, message: /mudaram/ })
+  assert.deepEqual(state, before)
+})
+
+test('encerrar sem excluir mantém todas as aulas e o histórico da escala', () => {
+  const { state, create, run, edit } = setup()
+  const { lessons } = create()
+  run('fixed.stop', { id: state.fixedSeries[0].id, from: '2026-12-19', removeFuture: false })
+  assert.deepEqual(state.lessons.map(lesson => lesson.id), lessons.map(lesson => lesson.id))
+  assert.equal(state.fixedSeries[0].endedOn, '2026-12-19')
+  assert.equal(state.fixedSeries[0].segments[0].time, '10:00')
+  edit(state.fixedSeries[0], { expectedIds: [lessons[1].id, lessons[2].id] })
+  assert.equal(lessons[3].date, '2026-12-25')
+  assert.equal(lessons[3].time, '10:00')
+})
+
+test('uma ocorrência fora do novo período fica preservada como exceção', () => {
+  const { state, create, edit } = setup()
+  const { lessons } = create()
+  const result = edit(state.fixedSeries[0], { from: '2026-12-04', expectedIds: lessons.slice(1).map(l => l.id) })
+  assert.equal(result.changed, 3)
+  assert.equal(lessons[0].date, '2026-12-04')
+  assert.equal(lessons[0].fixedDetached, true)
+})
+
+test('conflito na criação ou data inicial passada não cria aulas nem marca o aluno', () => {
+  const { state, student, create, run } = setup()
+  run('lesson.create', { studentId: student.id, date: '2026-12-18', time: '10:00' })
+  const before = structuredClone(state)
+  assert.throws(() => create(), { status: 409 })
+  assert.deepEqual(state, before)
+  assert.throws(() => create({ date: '2026-11-27' }), { status: 400 })
+  assert.deepEqual(state, before)
+  assert.equal(student.isFixed, false)
+})
+
+test('a cópia em Excel contém o horário fixo e o vínculo da aula', () => {
+  const { state, student, create } = setup()
+  const { lessons } = create()
+  const sheets = new Map(agendaWorkbook(state).map(sheet => [sheet.name, sheet]))
+  const fixed = sheets.get('Horários fixos')
+  assert.equal(fixed.rows.length, 1)
+  assert.ok(fixed.rows[0].includes(student.name))
+  assert.ok(fixed.rows[0].includes(state.fixedSeries[0].id))
+  const classes = sheets.get('Aulas')
+  const fixedColumn = classes.columns.findIndex(column => column.label === 'ID do horário fixo')
+  assert.ok(fixedColumn >= 0)
+  assert.ok(classes.rows.some(row => row[fixedColumn] === lessons[0].fixedSeriesId))
+})

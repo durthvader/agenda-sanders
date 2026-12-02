@@ -1,6 +1,6 @@
 import { initialState, legacySubjectCatalog } from './domain.mjs';
 
-const collections = ['students', 'schools', 'contacts', 'lessons', 'blocks', 'payments', 'billingCharges'];
+const collections = ['students', 'schools', 'contacts', 'lessons', 'blocks', 'payments', 'billingCharges', 'fixedSeries'];
 
 function separateContactOwners(state) {
   const contacts = new Map(state.contacts.map(contact => [contact.id, contact]));
