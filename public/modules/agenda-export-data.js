@@ -1,4 +1,5 @@
 import { localDateTime, validDate, weekdays } from './ui.js';
+import { studentHasFixedSchedule } from './fixed-status.js';
 
 const lessonStatuses = {
   scheduled: 'Marcada', completed: 'Realizada', cancelled: 'Cancelada',
@@ -76,7 +77,7 @@ function settingsRows(settings) {
   ];
 }
 
-export function agendaWorkbook(state) {
+export function agendaWorkbook(state, now = new Date()) {
   const students = alphabetically(state.students ?? []);
   const contacts = alphabetically(state.contacts ?? []);
   const schools = alphabetically(state.schools ?? []);
@@ -87,6 +88,7 @@ export function agendaWorkbook(state) {
     (first.sentAt ?? first.sentDate ?? '').localeCompare(second.sentAt ?? second.sentDate ?? ''));
   const settings = state.settings ?? {};
   const timezone = settings.timezone ?? 'America/Fortaleza';
+  const today = localDateTime(timezone, now).date;
 
   const studentById = indexById(students);
   const contactById = indexById(contacts);
@@ -122,7 +124,7 @@ export function agendaWorkbook(state) {
       student.name, student.active ? 'Ativo' : 'Inativo', schoolById.get(student.schoolId)?.name,
       student.phone, student.address, payerName(student.financialContactId, student.id),
       student.duration, amount(student.rateCents), labelFor(locations, student.location),
-      timestampDate(student.createdAt, timezone), student.id, student.schoolId, student.financialContactId, student.isFixed ? 'Sim' : 'Não',
+      timestampDate(student.createdAt, timezone), student.id, student.schoolId, student.financialContactId, studentHasFixedSchedule(state, student.id, today) ? 'Sim' : 'Não',
     ])),
     sheet('Contatos', [
       ['Contato', 28], ['Aluno', 28], ['Parentesco', 17], ['Telefone', 19],

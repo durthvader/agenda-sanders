@@ -35,6 +35,7 @@ let loggingOut = false;
 let fixedRenderedAt;
 let fixedRenderedRevision;
 let fixedSyncDeferred = false;
+let studentsRenderedDate;
 
 function readRoute() {
   const [view, query] = location.hash.slice(1).split('?');
@@ -260,6 +261,7 @@ function render() {
   if (!model) return;
   if (route.view !== 'fixed') leaveFixedFullscreen();
   const local = updateNav();
+  if (route.view === 'students') studentsRenderedDate = local.date;
   if (route.view === 'fixed') {
     fixedRenderedAt = local.date + 'T' + local.time;
     fixedRenderedRevision = model.revision;
@@ -377,9 +379,16 @@ window.addEventListener('pageshow', (event) => {
   if (event.persisted) void startApp();
 });
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && route.view === 'fixed') void syncFixedView(route);
+  if (document.hidden) return;
+  if (route.view === 'fixed') void syncFixedView(route);
+  if (model && route.view === 'students') refreshStudentDate(updateNav());
 });
+
+function refreshStudentDate(local) {
+  if (route.view === 'students' && studentsRenderedDate !== local.date &&
+      !document.querySelector('dialog[open]') && !root.contains(document.activeElement)) render();
+}
 
 startupRetry.addEventListener('click', () => { void startApp(true); });
 void startApp();
-setInterval(() => { if (model) updateNav(); }, 60_000);
+setInterval(() => { if (model) refreshStudentDate(updateNav()); }, 60_000);

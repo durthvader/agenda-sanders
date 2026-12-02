@@ -800,8 +800,6 @@
 }
 
 .student-form-section > .field-grid { align-items: end; }
-.student-form .student-fixed-field { align-self: end; min-height: 2.7rem; align-content: center; }
-.student-form .student-fixed-field > label.checkbox-label { display: inline-flex; }
 
 .student-payer-group {
   min-width: 0;

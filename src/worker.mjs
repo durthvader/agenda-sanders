@@ -1,5 +1,6 @@
 import { applyAction } from './domain.mjs';
 import { commitState, readState } from './storage.mjs';
+import { presentState } from './presentation.mjs';
 
 const cookieName = 'agenda_session';
 const sessionSeconds = 7 * 24 * 60 * 60;
@@ -119,13 +120,13 @@ async function api(request, url, env) {
 
   if (url.pathname === '/api/state' && request.method === 'GET') {
     const { state, revision } = await readState(env.DB);
-    return json({ state, revision });
+    return json({ state: presentState(state), revision });
   }
   if (url.pathname === '/api/export' && request.method === 'GET') {
     const { state } = await readState(env.DB);
     const parts = new Intl.DateTimeFormat('en-CA', { timeZone: state.settings.timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts();
     const date = ['year', 'month', 'day'].map((field) => parts.find(({ type }) => type === field).value).join('-');
-    return json({ version: 1, exportedAt: new Date().toISOString(), state }, 200, {
+    return json({ version: 1, exportedAt: new Date().toISOString(), state: presentState(state) }, 200, {
       'Content-Disposition': 'attachment; filename="agenda-sanders-' + date + '.json"'
     });
   }
@@ -138,7 +139,7 @@ async function api(request, url, env) {
     }
     const snapshot = await readState(env.DB);
     if (snapshot.token === requestId) {
-      return json({ state: snapshot.state, revision: snapshot.revision });
+      return json({ state: presentState(snapshot.state), revision: snapshot.revision });
     }
     const conflict = { message: 'A agenda foi atualizada em outra aba. Revise os dados e tente de novo.', code: 'OUTDATED' };
     if (snapshot.revision !== revision) return json(conflict, 409);
@@ -147,7 +148,9 @@ async function api(request, url, env) {
     }
     const result = applyAction(snapshot.state, action, data);
     if (!await commitState(env.DB, snapshot, requestId)) return json(conflict, 409);
-    return json({ state: snapshot.state, revision: revision + 1, result });
+    const state = presentState(snapshot.state);
+    const presentedResult = action === 'student.save' ? state.students.find(student => student.id === result.id) : result;
+    return json({ state, revision: revision + 1, result: presentedResult });
   }
   return json({ message: 'Esse endereço não existe.' }, 404);
 }

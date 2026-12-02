@@ -292,15 +292,6 @@ function saveStudent(state, data, now) {
 
   const active = data.active ?? current?.active ?? true
   if (typeof active !== 'boolean') fail('Escolha a situação do aluno.')
-  const isFixed = data.isFixed ?? current?.isFixed ?? false
-  if (typeof isFixed !== 'boolean') fail('Confira a marcação de aluno fixo.')
-  const today = localParts(now.getTime(), state.settings.timezone).date
-  if (!isFixed && current?.isFixed && state.fixedSeries.some(series => {
-    const firstActive = today > series.startDate ? today : series.startDate
-    return series.studentId === id && series.endDate >= firstActive && (!series.endedOn || series.endedOn > firstActive)
-  })) {
-    fail('Encerre os horários fixos ativos na escala antes de desmarcar o aluno fixo.', 409)
-  }
   const student = {
     id,
     createdAt: current?.createdAt ?? now.toISOString(),
@@ -309,7 +300,6 @@ function saveStudent(state, data, now) {
     phone: optionalText(data.phone, 'o telefone do aluno', 40),
     address: optionalText(data.address, 'o endereço do aluno', 400),
     active,
-    isFixed,
     contactIds,
     contactTypes,
     financialContactId,
@@ -508,7 +498,6 @@ function createLesson(state, data, now) {
           location: first.location, address: first.address }],
       })
     }
-    student.isFixed = true
   }
   return { lessons: created }
 }

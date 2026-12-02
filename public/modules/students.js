@@ -1,5 +1,6 @@
 import { e, brl, dateLabel, defaultLessonDuration, durationInputRules, confirmRemoval, errors, moneyInput, searchText, valueCents } from './ui.js'
 import { phoneActions, phoneField, updatePhoneField } from './phone-actions.js'
+import { activeOrFutureFixedSeries, studentHasFixedSchedule } from './fixed-status.js'
 
 let filter = 'active'
 let search = ''
@@ -50,6 +51,7 @@ function financialContact(student, ctx) {
 
 function studentRow(student, ctx, showStatus) {
   const payer = financialContact(student, ctx)
+  const isFixed = studentHasFixedSchedule(ctx.state, student.id, ctx.today)
   const details = [student.duration ? `${student.duration} min` : '', student.rateCents != null ? `${brl(student.rateCents)} por hora` : ''].filter(Boolean)
   return `
     <li class="student-row">
@@ -57,7 +59,7 @@ function studentRow(student, ctx, showStatus) {
       <div class="student-row-info">
         <div class="student-row-heading">
           <button type="button" class="agenda-text-btn" data-student="${e(student.id)}">${e(student.name)}</button>
-          ${student.isFixed ? '<span class="badge">Fixo</span>' : ''}
+          ${isFixed ? '<span class="badge">Fixo</span>' : ''}
           ${showStatus ? `<span class="badge agenda-status ${student.active ? 'is-active' : 'is-inactive'}">${student.active ? 'Ativo' : 'Inativo'}</span>` : ''}
         </div>
         <p class="muted student-row-meta">${details.length ? e(details.join(' · ')) : phoneActions(student.phone) || 'Ficha do aluno'}</p>
@@ -130,6 +132,7 @@ export function renderStudents(root, ctx) {
 
 function showStudent(ctx, student, openHistory) {
   const contacts = labels(student, ctx)
+  const isFixed = studentHasFixedSchedule(ctx.state, student.id, ctx.today)
   const payer = financialContact(student, ctx)
   const school = ctx.state.schools.find(item => item.id === student.schoolId)
   const lessons = ctx.state.lessons.filter(lesson => lesson.studentId === student.id)
@@ -139,7 +142,7 @@ function showStudent(ctx, student, openHistory) {
   const dialog = ctx.dialog(student.name, `
     <div class="agenda-lesson-detail student-detail">
       <div><span>Cadastro</span><p>${e(savedDate(student, ctx))} · ${student.active ? 'Ativo' : 'Inativo'}</p></div>
-      ${student.isFixed ? '<div><span>Frequência</span><p>Aluno fixo</p></div>' : ''}
+      ${isFixed ? '<div><span>Frequência</span><p>Aluno fixo</p></div>' : ''}
       ${student.phone ? `<div><span>Telefone</span><p>${phoneActions(student.phone)}</p></div>` : ''}
       ${student.address ? `<div><span>Endereço</span><p>${e(student.address)}</p></div>` : ''}
       ${school ? `<div><span>Colégio</span><p>${e(school.name)}</p></div>` : ''}
@@ -159,7 +162,7 @@ function showStudent(ctx, student, openHistory) {
     </details>
     <div class="actions student-card-actions">
       <button type="button" class="btn subtle" data-edit>Editar ficha</button>
-      ${student.isFixed ? '<button type="button" class="btn subtle" data-fixed-schedule>Ver escala fixa</button>' : ''}
+      ${isFixed ? '<button type="button" class="btn subtle" data-fixed-schedule>Ver escala fixa</button>' : ''}
       <button type="button" class="btn danger" data-remove-student>Excluir aluno</button>
       ${student.active ? '<button type="button" class="btn primary" data-schedule>Agendar aula</button>' : ''}
     </div>`)
@@ -182,8 +185,10 @@ function showStudent(ctx, student, openHistory) {
     message: 'Aluno excluído.'
   })
   dialog.querySelector('[data-fixed-schedule]')?.addEventListener('click', () => {
+    const series = activeOrFutureFixedSeries(ctx.state, student.id, ctx.today)[0]
+    const semester = series && `${series.startDate.slice(0, 4)}-${Number(series.startDate.slice(5, 7)) <= 6 ? '1' : '2'}`
     dialog.close()
-    ctx.navigate('fixed')
+    ctx.navigate('fixed', semester ? { semester } : {})
   })
   dialog.querySelector('[data-edit]').onclick = () => {
     dialog.close()
@@ -234,11 +239,10 @@ function openStudent(ctx, student = {}) {
       <div class="field-grid">
         <label class="field wide">Nome do aluno<input name="name" maxlength="120" value="${e(student.name || '')}" required autocomplete="off"></label>
         ${phoneField('Telefone', 'phone', student.phone, true)}
-        <label class="field">Situação<select name="active">
+        <label class="field wide">Situação<select name="active">
           <option value="true" ${student.active !== false ? 'selected' : ''}>Ativo</option>
           <option value="false" ${student.active === false ? 'selected' : ''}>Inativo</option>
         </select></label>
-        <div class="field student-fixed-field"><label class="checkbox-label"><input type="checkbox" name="isFixed" ${student.isFixed ? 'checked' : ''}> Aluno fixo</label></div>
         <label class="field wide">Endereço<input name="address" maxlength="400" value="${e(student.address || '')}" autocomplete="off"></label>
         <div class="field wide">
           <label for="student-school">Colégio</label>
@@ -377,7 +381,6 @@ function openStudent(ctx, student = {}) {
       name: data.get('name'), phone: data.get('phone'), address: data.get('address'),
       schoolId: data.get('schoolId'),
       active: data.get('active') === 'true',
-      isFixed: data.has('isFixed'),
       duration: Number(data.get('duration')) || defaultLessonDuration,
       updateUnbilledLessons: !!updateCheckbox?.checked,
       contacts: [...contacts].map(([key, contact]) => ({ ...contact, financial: key === financialId }))

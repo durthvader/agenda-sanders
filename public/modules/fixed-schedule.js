@@ -214,6 +214,12 @@ export function renderFixedSchedule(root, ctx) {
   const all = ctx.state.fixedSeries || []
   const currentSemester = semester(ctx.today)
   const options = [...new Set([currentSemester, ...all.map(item => semester(item.startDate))])].sort().reverse()
+  if (ctx.params?.semester) {
+    if (options.includes(ctx.params.semester)) selectedSemester = ctx.params.semester
+    delete ctx.params.semester
+    const query = new URLSearchParams(ctx.params).toString()
+    history.replaceState(history.state, '', '#fixed' + (query ? '?' + query : ''))
+  }
   if (!options.includes(selectedSemester)) selectedSemester = currentSemester
   const reference = selectedSemester === currentSemester ? ctx.today : selectedSemester < currentSemester ? semesterEnd(selectedSemester) : `${selectedSemester.slice(0, 4)}-${selectedSemester.endsWith('1') ? '01-01' : '07-01'}`
   const records = all.filter(series => semester(series.startDate) === selectedSemester)

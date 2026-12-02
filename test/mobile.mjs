@@ -254,6 +254,7 @@ try {
   const beforeStudentDraft = (await apiState()).revision;
   await newStudent.click();
   assert.equal(await dialog.locator('[name="subject"]').count(), 0);
+  assert.equal(await dialog.locator('[name="isFixed"]').count(), 0);
   assert.equal(await dialog.locator('[name="duration"]').inputValue(), '90');
   assert.equal(valueCents(moneyInput(9999)), 9999);
   await fill('name', 'Ana Rascunho');
@@ -1541,7 +1542,9 @@ try {
   assert.equal(afterUndoReschedule.state.lessons.some((entry) => entry.id === replacement.id), false);
 
   // A escala usa dados isolados do próximo semestre e protege edições individuais.
-  const fixedStudent = await writeAction('student.save', { name: 'Aluno Fixo Teste', duration: 60, rateCents: 6000 });
+  const fixedStudent = await writeAction('student.save', { name: 'Aluno Fixo Teste', duration: 60, rateCents: 6000, isFixed: true });
+  assert.equal(fixedStudent.isFixed, false);
+  assert.equal((await (await context.request.get('/api/export')).json()).state.students.find(student => student.id === fixedStudent.id).isFixed, false);
   await page.reload();
   await nav('Agenda').click();
   await main.locator('[data-fixed-schedule]').click();
@@ -1588,6 +1591,18 @@ try {
   const fixedLessons = fixedState.lessons.filter(lesson => lesson.fixedSeriesId === fixedSeries.id);
   assert.equal(fixedLessons.length, 3);
   assert.equal(fixedState.students.find(student => student.id === fixedStudent.id).isFixed, true);
+  assert.equal((await (await context.request.get('/api/export')).json()).state.students.find(student => student.id === fixedStudent.id).isFixed, true);
+  await nav('Alunos').click();
+  const fixedStudentRow = main.locator('.student-row').filter({ has: page.locator('[data-student="' + fixedStudent.id + '"]') });
+  await fixedStudentRow.getByText('Fixo', { exact: true }).waitFor();
+  await fixedStudentRow.locator('[data-student="' + fixedStudent.id + '"]').click();
+  await page.getByRole('dialog', { name: fixedStudent.name, exact: true }).locator('[data-fixed-schedule]').click();
+  const futureSemesterKey = `${fixedStart.slice(0, 4)}-${Number(fixedStart.slice(5, 7)) <= 6 ? '1' : '2'}`;
+  assert.equal(await main.locator('[data-semester]').inputValue(), futureSemesterKey);
+  const currentSemesterKey = `${today.slice(0, 4)}-${Number(today.slice(5, 7)) <= 6 ? '1' : '2'}`;
+  await main.locator('[data-semester]').selectOption(currentSemesterKey);
+  assert.equal(await main.locator('[data-semester]').inputValue(), currentSemesterKey);
+  await nav('Agenda').click();
   // Uma alteração feita em outro aparelho deve aparecer ao abrir a escala.
   const updatedStudent = await writeAction('student.save', { id: fixedStudent.id, name: 'Aluno Fixo Sincronizado', duration: 60, rateCents: 6000 });
   fixedStudent.name = updatedStudent.name;
@@ -1708,6 +1723,11 @@ try {
   await stopReview.waitFor({ state: 'hidden' });
   fixedState = (await apiState()).state;
   assert.deepEqual(fixedState.lessons.filter(lesson => lesson.fixedSeriesId === fixedSeries.id).map(lesson => lesson.id), [fixedLessons[1].id]);
+  assert.equal(fixedState.students.find(student => student.id === fixedStudent.id).isFixed, false);
+  await nav('Alunos').click();
+  assert.equal(await main.locator('.student-row').filter({ has: page.locator('[data-student="' + fixedStudent.id + '"]') }).getByText('Fixo', { exact: true }).count(), 0);
+  await nav('Agenda').click();
+  await main.locator('[data-fixed-schedule]').click();
 
   // Um período pode atravessar semestres e anos sem truncar as aulas.
   await main.locator('[data-add-fixed]').click();
