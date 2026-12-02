@@ -200,6 +200,9 @@ try {
 
   await nav('Cobranças').click();
   await main.getByRole('heading', { name: 'Cobranças' }).waitFor();
+  const billingCard = main.locator('.billing-group');
+  await billingCard.getByRole('heading', { name: 'Ana Exemplo', exact: true }).waitFor();
+  assert.match(await billingCard.locator('.card-head').innerText(), /Responsável financeiro · João Exemplo/);
   await main.locator('[data-payment="' + lesson('09:00').id + '"]').click();
   await fill('amount', '30,00');
   await submit();
@@ -251,6 +254,29 @@ try {
   const retry = await context.request.post('/api/actions', { data: winner, headers });
   assert.equal(retry.status(), 200);
   assert.equal((await apiState()).state.contacts.length, 3);
+
+  const writeAction = async (action, data) => {
+    const { revision } = await apiState();
+    const response = await context.request.post('/api/actions', { headers, data: { action, data, revision, requestId: randomUUID() } });
+    assert.equal(response.status(), 200);
+    return (await response.json()).result;
+  };
+  const sibling = await writeAction('student.save', {
+    name: 'Bruno Exemplo', financialContactId: payerId, rateCents: 6000, duration: 60,
+  });
+  const siblingLesson = await writeAction('lesson.create', {
+    studentId: sibling.id, date: past, time: '15:00', subject: 'Ciências',
+  });
+  await writeAction('lesson.resolve', { id: siblingLesson.lessons[0].id, status: 'completed' });
+  await page.reload();
+  await nav('Cobranças').click();
+  assert.equal(await main.locator('.billing-group h2').count(), 2);
+  await main.getByRole('heading', { name: 'Bruno Exemplo', exact: true }).waitFor();
+  await main.getByRole('heading', { name: 'Ana Exemplo', exact: true }).waitFor();
+  await main.getByRole('button', { name: 'Revisar relatório (3)', exact: true }).click();
+  assert.match(await dialog.innerText(), /João Exemplo/);
+  assert.match(await dialog.innerText(), /Bruno Exemplo/);
+  await dialog.getByRole('button', { name: 'Fechar', exact: true }).click();
 
   await nav('Agenda').click();
   await main.getByRole('heading', { name: 'Agenda', exact: true }).waitFor();

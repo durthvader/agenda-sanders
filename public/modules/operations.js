@@ -435,7 +435,7 @@ function billingTable(items, selectable, checked) {
               <div class="billing-lesson">
                 ${selectable && item.balanceCents > 0 ? `
                   <input type="checkbox" data-item="${e(item.id)}" aria-label="Incluir aula de ${e(item.student)} de ${e(dateLabel(item.date))} às ${e(item.time)} no relatório" ${checked.has(item.id) ? "checked" : ""}>` : ""}
-                <div><strong>${e(item.student)}</strong><span class="muted">${e(dateLabel(item.date, fullDate))} às ${e(item.time)}${item.subject ? " · " + e(item.subject) : ""}${item.status !== "completed" ? " · " + e(statusLabels[item.status]) : ""}</span></div>
+                <div><strong>${e(item.subject || "Aula")}</strong><span class="muted">${e(dateLabel(item.date, fullDate))} às ${e(item.time)}${item.status !== "completed" ? " · " + e(statusLabels[item.status]) : ""}</span></div>
               </div>
             </th>
             <td data-title="Cobrado">${e(brl(item.chargeCents))}</td>
@@ -567,11 +567,14 @@ export function renderBilling(root, ctx) {
     const visible = filtered.filter((item) => status === "paid" ? item.balanceCents === 0 :
       status === "all" || item.balanceCents > 0);
     const groups = new Map();
+    const visiblePayers = new Set();
     for (const item of visible) {
-      if (!groups.has(item.payerId)) groups.set(item.payerId, []);
-      groups.get(item.payerId).push(item);
+      const key = JSON.stringify([item.studentId, item.payerId]);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(item);
+      visiblePayers.add(item.payerId);
     }
-    const selectable = groups.size === 1 && visible.some((item) => item.balanceCents > 0);
+    const selectable = visiblePayers.size === 1 && visible.some((item) => item.balanceCents > 0);
     const selectableItems = selectable ? visible.filter((item) => item.balanceCents > 0) : [];
     const allowed = new Set(selectableItems.map((item) => item.id));
     selected = selectionChanged ? new Set([...selected].filter((id) => allowed.has(id))) : new Set(allowed);
@@ -599,12 +602,18 @@ export function renderBilling(root, ctx) {
           </div>` : ""}
       </section>
       <div class="stack">
-        ${groups.size ? [...groups].map(([id, items]) => `
+        ${groups.size ? [...groups.values()].map((items) => `
           <section class="card billing-group">
             <div class="card-head operation-row">
-              <div><h2>${e(items[0].payerName)}</h2><p class="muted">${e(brl(sumItems(items, "balanceCents")))} em aberto</p></div>
-              ${groups.size > 1 && items.some((item) => item.balanceCents > 0) ? `
-                <button class="btn subtle" data-payer-group="${e(id)}" type="button">Selecionar para relatório</button>` : ""}
+              <div>
+                <h2>${e(items[0].student)}</h2>
+                <p class="muted">Responsável financeiro · ${e(items[0].payerId.startsWith("s:") ? "O próprio aluno" : items[0].payerName)}</p>
+              </div>
+              <div class="operation-side">
+                <p class="muted">${e(brl(sumItems(items, "balanceCents")))} em aberto</p>
+                ${visiblePayers.size > 1 && items.some((item) => item.balanceCents > 0) ? `
+                  <button class="btn subtle" data-payer-group="${e(items[0].payerId)}" type="button">Selecionar para relatório</button>` : ""}
+              </div>
             </div>
             ${billingTable(items, selectable, selected)}
           </section>`).join("") : `
