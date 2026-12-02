@@ -2,6 +2,7 @@ import { e, brl, dateLabel, addDays, connectSubjectField, defaultLessonDuration,
   confirmRemoval, errors, isLessonDuration, lessonEnded, moneyInput, monthRange, subjectField, validDate, valueCents, weekdayDateTime } from './ui.js'
 import { openLessonResolution } from './operations.js'
 import { scheduleConflict } from './schedule-conflict.js'
+import { calculateLessonCharge, selectTariff } from './tariffs.js'
 
 let selectedDate
 
@@ -412,7 +413,7 @@ function showLesson(ctx, lesson) {
       <div><span>Local</span><p>${address}</p></div>
       <div><span>${lesson.chargeCents == null ? 'Valor previsto' : 'Valor da aula'}</span><p>${e(brl(lesson.chargeCents ?? lesson.estimateCents))}</p></div>
       ${lesson.actualDuration != null && lesson.actualDuration !== lesson.duration ? `<div><span>Duração real</span><p>${e(lesson.actualDuration)} min</p></div>` : ''}
-      ${lesson.tariffName ? `<div><span>Ajuste de preço</span><p>${e(lesson.tariffName)} (${lesson.adjustmentPercent > 0 ? '+' : ''}${e(lesson.adjustmentPercent)}%)</p></div>` : ''}
+      ${lesson.tariffName ? `<div><span>Ajuste de preço</span><p>${e(lesson.tariffName)} (${e(tariffLabel(lesson.adjustmentPercent, lesson.adjustmentCentsPerHour, lesson.adjustmentType))})</p></div>` : ''}
       ${lesson.reason ? `<div><span>Motivo</span><p>${e(lesson.reason)}</p></div>` : ''}
     </div>
     <div class="actions agenda-detail-actions">${action}<button type="button" class="btn danger" data-remove-lesson>Excluir aula</button></div>`)
@@ -435,18 +436,8 @@ function showLesson(ctx, lesson) {
   })
 }
 
-function tariffFor(settings, date, time) {
-  if (!date || !time) return undefined
-  const timeMinutes = minutes(time)
-  const applicable = settings.tariffs.filter(tariff => {
-    if (tariff.kind === 'holiday') return settings.holidays.some(holiday => holiday.date === date)
-    if (tariff.kind === 'weekend') return [0, 6].includes(dayIndex(date))
-    if (tariff.kind !== 'time' || !tariff.start || !tariff.end) return false
-    const start = minutes(tariff.start)
-    const end = minutes(tariff.end)
-    return start < end ? timeMinutes >= start && timeMinutes < end : timeMinutes >= start || timeMinutes < end
-  })
-  return applicable.sort((a, b) => b.percent - a.percent)[0]
+function tariffLabel(percent, amountCents, type) {
+  return type === 'fixed' ? `+${brl(amountCents)}/hora` : `${percent > 0 ? '+' : ''}${percent ?? 0}%`
 }
 
 function proposeTime(ctx, date) {
@@ -528,15 +519,15 @@ function openLesson(ctx, original) {
       }
     }
     const sameSchedule = original.id && date === original.date && time === original.time
-    const tariff = sameSchedule
-      ? { name: original.tariffName, percent: original.adjustmentPercent }
-      : tariffFor(state.settings, dates[0], time)
     const rate = valueCents(field('rate').value)
-    const estimate = Math.round(rate * duration * (100 + (tariff?.percent ?? 0)) / 6000)
+    const tariff = sameSchedule
+      ? { name: original.tariffName, percent: original.adjustmentPercent, amountCents: original.adjustmentCentsPerHour, type: original.adjustmentType }
+      : selectTariff(state.settings, dates[0], time, rate)
+    const estimate = calculateLessonCharge(rate, duration, tariff?.percent ?? 0, tariff?.amountCents ?? 0)
     const validDuration = isLessonDuration(duration) || duration === original.duration
     form.querySelector('[data-estimate-label]').textContent = repeating ? 'Valor previsto da primeira aula' : 'Valor previsto por aula'
     form.querySelector('[data-estimate]').textContent = dates.length && validDuration && Number.isFinite(estimate) ? brl(estimate) : '—'
-    form.querySelector('[data-tariff]').textContent = tariff?.name ? `${tariff.name} (${tariff.percent > 0 ? '+' : ''}${tariff.percent}%)` : ''
+    form.querySelector('[data-tariff]').textContent = tariff?.name ? `${tariff.name} (${tariffLabel(tariff.percent, tariff.amountCents, tariff.type)})` : ''
     const start = time ? minutes(time) : 0
     const collisions = time && validDuration ? dates.flatMap(day => {
       const busy = busyIntervals(day, ctx.state, original.id).find(({ from, to }) => start < to && start + duration > from)

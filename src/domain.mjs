@@ -1,5 +1,6 @@
 import { DEFAULT_PIX_CITY, normalizePixSettings } from '../public/modules/pix.js'
 import { scheduleConflict } from '../public/modules/schedule-conflict.js'
+import { calculateLessonCharge, selectTariff } from '../public/modules/tariffs.js'
 
 const DAY_MS = 86_400_000
 const MINUTE_MS = 60_000
@@ -341,25 +342,6 @@ function endMinute(value, field) {
   return value === '24:00' ? 1440 : readTime(value, field)
 }
 
-function tariffAdjustment(settings, date, time) {
-  const day = new Date(readDate(date)).getUTCDay()
-  const startMinute = readTime(time)
-  const isHoliday = settings.holidays.some(holiday => holiday.date === date)
-  const applicable = settings.tariffs.filter(tariff => {
-    if (tariff.kind === 'holiday') return isHoliday
-    if (tariff.kind === 'weekend') return day === 0 || day === 6
-    const start = readTime(tariff.start)
-    const end = endMinute(tariff.end)
-    if (start < end) return start <= startMinute && startMinute < end
-    return start <= startMinute || startMinute < end
-  })
-  return applicable.reduce((best, tariff) => best && best.percent >= tariff.percent ? best : tariff, null)
-}
-
-function calculateCharge(rateCents, duration, adjustmentPercent) {
-  return Math.round(rateCents * duration * (100 + adjustmentPercent) / 6000)
-}
-
 function lessonTime(date, time, duration, timezone) {
   const start = localStart(date, time, timezone)
   const end = start + duration * MINUTE_MS
@@ -430,8 +412,10 @@ function buildLesson(state, data, student, { current, previousDuration = current
   )
   const times = lessonTime(date, time, duration, state.settings.timezone)
   const sameSchedule = current && date === current.date && time === current.time
-  const tariff = sameSchedule ? null : tariffAdjustment(state.settings, date, time)
+  const tariff = sameSchedule ? null : selectTariff(state.settings, date, time, rateCents)
   const adjustmentPercent = (sameSchedule ? current.adjustmentPercent : tariff?.percent) ?? 0
+  const adjustmentCentsPerHour = (sameSchedule ? current.adjustmentCentsPerHour : tariff?.amountCents) ?? 0
+  const adjustmentType = (sameSchedule ? current.adjustmentType : tariff?.type) ?? 'percent'
   const tariffName = (sameSchedule ? current.tariffName : tariff?.name) ?? ''
   const payerContactId = current?.studentId === student.id ? current.payerContactId : student.financialContactId
   return {
@@ -446,8 +430,10 @@ function buildLesson(state, data, student, { current, previousDuration = current
     rateCents,
     location,
     address,
-    estimateCents: calculateCharge(rateCents, duration, adjustmentPercent),
+    estimateCents: calculateLessonCharge(rateCents, duration, adjustmentPercent, adjustmentCentsPerHour),
     adjustmentPercent,
+    adjustmentCentsPerHour,
+    adjustmentType,
     tariffName,
     status: 'scheduled',
   }
@@ -594,7 +580,7 @@ function saveLessonResult(state, current, data, now, paidCents = 0) {
     ? lessonDuration(requestedDuration, 'a duração realizada', previousDuration)
     : 0
   const calculatedCharge = status === 'completed'
-    ? calculateCharge(current.rateCents, actualDuration, current.adjustmentPercent ?? 0)
+    ? calculateLessonCharge(current.rateCents, actualDuration, current.adjustmentPercent ?? 0, current.adjustmentCentsPerHour ?? 0)
     : 0
   const defaultCharge = sameResult && actualDuration === previousActual ? current.chargeCents ?? calculatedCharge : calculatedCharge
   const chargeCents = boundedInteger(data.chargeCents ?? defaultCharge, 'o valor a cobrar', 0, 2_000_000_000)
@@ -876,15 +862,17 @@ function readTariffs(value) {
   return arrayField(value, 'os ajustes de preço', 50).map(item => {
     const data = asObject(item)
     const { kind, percent } = data
-    if (!['holiday', 'weekend', 'time'].includes(kind)) fail('Escolha o tipo do ajuste de preço.')
-    if (typeof percent !== 'number' || !Number.isFinite(percent) || percent < -100 || percent > 500) {
+    if (!['holiday', 'weekend', 'saturday', 'sunday', 'time'].includes(kind)) fail('Escolha o tipo do ajuste de preço.')
+    if (data.type !== undefined && !['percent', 'fixed'].includes(data.type)) fail('Escolha a unidade do ajuste de preço.')
+    const fixed = data.type === 'fixed'
+    if (!fixed && (typeof percent !== 'number' || !Number.isFinite(percent) || percent < -100 || percent > 500)) {
       fail('Informe um ajuste entre -100% e 500%.')
     }
     const tariff = {
       id: data.id ? requiredText(data.id, 'o identificador do ajuste') : crypto.randomUUID(),
       name: requiredText(data.name, 'o nome do ajuste'),
       kind,
-      percent,
+      ...(fixed ? { type: 'fixed', amountCents: boundedInteger(data.amountCents, 'o acréscimo por hora', 0, 10_000_000) } : { percent }),
     }
     if (ids.has(tariff.id)) fail('Confira os ajustes de preço repetidos.')
     ids.add(tariff.id)

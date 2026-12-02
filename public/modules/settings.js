@@ -1,4 +1,4 @@
-import { dateLabel, e, errors } from "./ui.js";
+import { dateLabel, e, errors, moneyInput, valueCents } from "./ui.js";
 import { openSchoolEditor, schoolList } from "./schools.js";
 import { DEFAULT_PIX_CITY } from "./pix.js";
 
@@ -45,11 +45,22 @@ function tariffRow(tariff) {
         <select data-key="kind" data-tariff-kind>
           <option value="holiday" ${tariff.kind === "holiday" ? "selected" : ""}>Feriado cadastrado</option>
           <option value="weekend" ${tariff.kind === "weekend" ? "selected" : ""}>Fim de semana</option>
+          <option value="saturday" ${tariff.kind === "saturday" ? "selected" : ""}>Sábado</option>
+          <option value="sunday" ${tariff.kind === "sunday" ? "selected" : ""}>Domingo</option>
           <option value="time" ${tariff.kind === "time" ? "selected" : ""}>Faixa de horário</option>
         </select>
       </label>
-      <label class="field">Ajuste em %
-        <input data-key="percent" type="number" min="-100" max="500" step="any" value="${e(tariff.percent ?? 0)}" required>
+      <label class="field">Unidade
+        <select data-key="type" data-tariff-type>
+          <option value="fixed" ${tariff.type === "fixed" ? "selected" : ""}>R$ por hora</option>
+          <option value="percent" ${tariff.type !== "fixed" ? "selected" : ""}>Percentual (%)</option>
+        </select>
+      </label>
+      <label class="field" data-percent-field ${tariff.type === "fixed" ? "hidden" : ""}>Ajuste em %
+        <input data-key="percent" type="number" min="-100" max="500" step="any" value="${e(tariff.percent ?? 0)}" ${tariff.type === "fixed" ? "disabled" : "required"}>
+      </label>
+      <label class="field" data-fixed-field ${tariff.type !== "fixed" ? "hidden" : ""}>Acréscimo em R$ por hora
+        <input data-key="amount" inputmode="decimal" value="${e(moneyInput(tariff.amountCents ?? 0))}" ${tariff.type !== "fixed" ? "disabled" : "required"}>
       </label>
       ${removeButton("tariffs", "Remover ajuste")}
       <fieldset class="field-grid tariff-window" data-time-window ${tariff.kind === "time" ? "" : "hidden disabled"}>
@@ -167,7 +178,13 @@ function collectSettings(form, { holidays, subjects }) {
   }
 
   const tariffs = settingRows(form, "tariffs").map((row) => {
-    const tariff = { name: fieldValue(row, "name").trim(), kind: fieldValue(row, "kind"), percent: Number(fieldValue(row, "percent")) };
+    const fixed = fieldValue(row, "type") === "fixed";
+    const tariff = { name: fieldValue(row, "name").trim(), kind: fieldValue(row, "kind") };
+    if (fixed) {
+      tariff.type = "fixed";
+      tariff.amountCents = valueCents(fieldValue(row, "amount"));
+      if (!Number.isFinite(tariff.amountCents)) throw new Error("Informe o acréscimo em reais por hora, como 10,00.");
+    } else tariff.percent = Number(fieldValue(row, "percent"));
     if (row.dataset.id) tariff.id = row.dataset.id;
     if (!tariff.name) throw new Error("Dê um nome a cada ajuste de preço.");
     if (tariff.kind === "time") {
@@ -245,7 +262,7 @@ export function renderSettings(root, ctx) {
       ${dataSection(
         "tariffs",
         "Ajustes no preço da aula",
-        "Quando mais de um ajuste se aplica, vale o maior percentual. A faixa de horário considera o início da aula.",
+        "Quando mais de um ajuste se aplica, vale aquele que resultar no maior valor por hora. Os ajustes não são somados. A faixa de horário considera o início da aula.",
         tariffs.map(tariffRow).join(""),
         "Nenhum ajuste cadastrado.",
         "Adicionar ajuste",
@@ -288,7 +305,7 @@ export function renderSettings(root, ctx) {
   });
   const defaults = {
     availability: () => availabilityRow({ day: null, start: "08:00", end: "18:00" }),
-    tariffs: () => tariffRow({ kind: "holiday", name: "", percent: 0 }),
+    tariffs: () => tariffRow({ kind: "holiday", name: "", type: "fixed", amountCents: 0 }),
   };
   const holidayList = form.querySelector('[data-compact-list="holidays"]');
   const subjectsPanel = form.querySelector('[data-compact-list="subjects"]');
@@ -423,6 +440,16 @@ export function renderSettings(root, ctx) {
       const window = event.target.closest("[data-setting-row]").querySelector("[data-time-window]");
       window.hidden = event.target.value !== "time";
       window.disabled = window.hidden;
+    }
+    if (event.target.matches("[data-tariff-type]")) {
+      const row = event.target.closest("[data-setting-row]");
+      for (const [selector, active] of [["[data-percent-field]", event.target.value === "percent"], ["[data-fixed-field]", event.target.value === "fixed"]]) {
+        const label = row.querySelector(selector);
+        const input = label.querySelector("input");
+        label.hidden = !active;
+        input.disabled = !active;
+        input.required = active;
+      }
     }
     if (event.target.matches("[data-midnight]")) {
       const end = event.target.closest("[data-setting-row]").querySelector('[name="end"]');

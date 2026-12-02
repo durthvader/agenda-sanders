@@ -30,7 +30,7 @@ A agenda usa o horário de Fortaleza (`America/Fortaleza`).
 
 Em **Ajustes**, abra o ano em **Feriados** para consultar ou editar as datas. A seção **Matérias** controla as opções do seletor de aulas. Depois de editar essas listas, clique em **Salvar ajustes**. Em **Colégios**, cadastre e edite os nomes que aparecem na ficha do aluno.
 
-O app calcula o valor proporcional à duração. Uma aula de 90 minutos a R$ 60 por hora custa R$ 90 antes dos ajustes. Cadastre as datas dos feriados que você quer usar. Se houver mais de um ajuste de preço aplicável, vale o maior percentual. As faixas de horário usam o início da aula. O preço, o ajuste aplicado e o contato financeiro ficam registrados por aula.
+O app calcula o valor proporcional à duração. Uma aula de 90 minutos a R$ 60 por hora custa R$ 90 antes dos ajustes. Os ajustes podem ser percentuais ou acréscimos em reais por hora, inclusive para sábado, domingo, feriados e faixas de horário. Cadastre as datas dos feriados que você quer usar. Se houver mais de um ajuste aplicável, vale aquele que resultar no maior preço por hora; eles não são somados. As faixas de horário usam o início da aula. O preço, o ajuste aplicado e o contato financeiro ficam registrados por aula.
 
 ## Testes e manutenção
 

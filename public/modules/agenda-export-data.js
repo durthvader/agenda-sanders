@@ -5,7 +5,7 @@ const lessonStatuses = {
   'no-show': 'Falta', rescheduled: 'Remarcada',
 };
 const contactTypes = { pai: 'Pai', mae: 'Mãe', avos: 'Avô ou avó', tios: 'Tio ou tia', outro: 'Outro' };
-const tariffTypes = { holiday: 'Feriado cadastrado', weekend: 'Fim de semana', time: 'Faixa de horário' };
+const tariffTypes = { holiday: 'Feriado cadastrado', weekend: 'Fim de semana', saturday: 'Sábado', sunday: 'Domingo', time: 'Faixa de horário' };
 const cancellationTypes = { student: 'Aluno ou responsável', teacher: 'Mel', other: 'Outro' };
 const locations = { online: 'Online', presencial: 'Presencial' };
 
@@ -71,7 +71,7 @@ function settingsRows(settings) {
     ]),
     ...(settings.tariffs ?? []).map(tariff => [
       'Ajuste de preço', tariff.name, labelFor(tariffTypes, tariff.kind), null,
-      tariff.start, endLabel(tariff.end), tariff.percent, tariff.id,
+      tariff.start, endLabel(tariff.end), tariff.percent, tariff.id, amount(tariff.amountCents),
     ]),
   ];
 }
@@ -149,6 +149,7 @@ export function agendaWorkbook(state) {
       ['Data do resultado', 20, 'date'], ['Quem cancelou', 25], ['Motivo', 39],
       ['ID da aula', 38], ['ID do aluno', 38], ['ID do responsável', 38], ['ID da série', 38],
       ['ID da aula original', 38], ['ID da aula substituta', 38],
+      ['Acréscimo por hora (R$)', 25, 'currency'],
     ], lessons.map(lesson => {
       const received = receivedByLesson.get(lesson.id) ?? 0;
       const charged = lesson.chargeCents;
@@ -158,9 +159,10 @@ export function agendaWorkbook(state) {
         amount(lesson.rateCents), amount(lesson.estimateCents), amount(charged), amount(received),
         Number.isFinite(charged) ? amount(Math.max(0, charged - received)) : null,
         labelFor(locations, lesson.location), lesson.address, payerName(lesson.payerContactId, lesson.studentId),
-        lesson.tariffName, lesson.adjustmentPercent, excelDate(lesson.resolutionDate) ?? timestampDate(lesson.resolvedAt, timezone),
+        lesson.tariffName, lesson.adjustmentType === 'fixed' ? null : lesson.adjustmentPercent, excelDate(lesson.resolutionDate) ?? timestampDate(lesson.resolvedAt, timezone),
         labelFor(cancellationTypes, lesson.cancelledBy), lesson.reason,
         lesson.id, lesson.studentId, lesson.payerContactId, lesson.seriesId, lesson.originalId, lesson.replacementId,
+        lesson.adjustmentType === 'fixed' ? amount(lesson.adjustmentCentsPerHour) : null,
       ];
     })),
     sheet('Bloqueios', [
@@ -218,7 +220,7 @@ export function agendaWorkbook(state) {
     })),
     sheet('Ajustes', [
       ['Categoria', 26], ['Item', 30], ['Tipo ou valor', 25], ['Data', 14, 'date'],
-      ['Início', 12], ['Fim', 23], ['Ajuste (%)', 14], ['ID do ajuste', 38],
-    ], settingsRows(settings).map(row => Array.from({ length: 8 }, (_, index) => row[index]))),
+      ['Início', 12], ['Fim', 23], ['Ajuste (%)', 14], ['ID do ajuste', 38], ['Acréscimo por hora (R$)', 25, 'currency'],
+    ], settingsRows(settings).map(row => Array.from({ length: 9 }, (_, index) => row[index]))),
   ];
 }

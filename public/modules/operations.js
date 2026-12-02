@@ -6,6 +6,7 @@ import { phoneLinks } from "./phone.js";
 import { insightSeries } from "./insight-series.js";
 import { bindTrendPanel, trendPanel } from "./insight-trend.js";
 import { breakdownPanels } from "./insight-breakdowns.js";
+import { calculateLessonCharge } from "./tariffs.js";
 
 const statusLabels = {
   completed: "Realizada",
@@ -27,7 +28,7 @@ function inputAmount(cents) {
 }
 
 function priceFor(lesson, duration) {
-  return Math.round(lesson.rateCents * duration * (100 + (lesson.adjustmentPercent ?? 0)) / 6000);
+  return calculateLessonCharge(lesson.rateCents, duration, lesson.adjustmentPercent ?? 0, lesson.adjustmentCentsPerHour ?? 0);
 }
 
 function lessonOrder(a, b) {

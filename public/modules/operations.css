@@ -802,7 +802,7 @@
 }
 
 .tariff-row {
-  grid-template-columns: 1.5fr 1.25fr minmax(5rem, .7fr) auto;
+  grid-template-columns: 1.5fr 1.25fr 1fr minmax(6rem, .8fr) auto;
 }
 
 .settings-compact-head {
