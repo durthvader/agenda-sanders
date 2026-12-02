@@ -1524,7 +1524,7 @@ try {
     const column = element.closest('.fixed-day-column').getBoundingClientRect();
     return { height: block.height, top: block.top - column.top, expectedTop: Number(element.dataset.topPx) };
   });
-  assert.equal(timelineGeometry.height, 64);
+  assert.equal(timelineGeometry.height, 48);
   assert.equal(timelineGeometry.top, timelineGeometry.expectedTop);
   assert.equal(await main.locator('.fixed-scroll').evaluate(element => element.scrollWidth > element.clientWidth), true);
   await fixedSlot.click();

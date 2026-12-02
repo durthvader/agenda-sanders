@@ -1,6 +1,7 @@
 import { addDays, brl, connectSubjectField, dateLabel, durationInputRules, e, errors, moneyInput, subjectField, valueCents } from './ui.js'
 
 const days = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado']
+const shortDays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
 let selectedSemester
 let showEnded = false
 
@@ -112,22 +113,23 @@ function dayEvents(entries, day) {
   return events
 }
 
-function weeklyCalendar(ctx, entries, active, reference) {
+function weeklyCalendar(ctx, entries, active) {
   const events = days.map((_, day) => dayEvents(entries, day))
   const ranges = ctx.state.settings.availability.map(slot => [minutes(slot.start), minutes(slot.end)])
   for (const day of events) for (const event of day) ranges.push([event.start, event.end])
   const start = Math.max(0, Math.floor(Math.min(480, ...ranges.map(range => range[0])) / 60) * 60)
   const end = Math.min(1440, Math.ceil(Math.max(1080, ...ranges.map(range => range[1])) / 60) * 60)
-  const hourHeight = 64
+  const hourHeight = 48
   const height = (end - start) / 60 * hourHeight
   const offset = value => (value - start) / 60 * hourHeight
   return `<div class="fixed-scroll" tabindex="0" role="region" aria-label="Escala semanal, deslize para ver os dias">
     <div class="fixed-week" data-calendar-height="${height}" data-hour-height="${hourHeight}">
       <div class="fixed-corner">Hora</div>
-      ${days.map((day, index) => `<div class="fixed-day-heading" data-grid-column="${index + 2}">${e(day)}</div>`).join('')}
+      ${days.map((day, index) => `<div class="fixed-day-heading" data-grid-column="${index + 2}"><abbr title="${e(day)}">${e(shortDays[index])}</abbr></div>`).join('')}
       <div class="fixed-hours">${Array.from({ length: (end - start) / 60 + 1 }, (_, index) => {
         const position = offset(start + index * 60)
-        return `<span data-top-px="${position}"${index === 0 ? ' class="first"' : index === (end - start) / 60 ? ' class="last"' : ''}>${e(clock(start + index * 60))}</span>`
+        const hour = String((start + index * 60) / 60).padStart(2, '0') + 'h'
+        return `<span data-top-px="${position}"${index === 0 ? ' class="first"' : index === (end - start) / 60 ? ' class="last"' : ''}>${e(hour)}</span>`
       }).join('')}</div>
       ${days.map((day, dayIndex) => {
         const free = freeRanges(ctx.state, dayIndex, active)
@@ -135,17 +137,12 @@ function weeklyCalendar(ctx, entries, active, reference) {
         return `<div class="fixed-day-column" data-grid-column="${dayIndex + 2}" aria-label="${e(day)}">
           ${slots.map(slot => `<div class="fixed-availability" data-top-px="${offset(minutes(slot.start))}" data-height-px="${offset(minutes(slot.end)) - offset(minutes(slot.start))}"></div>`).join('')}
           ${events[dayIndex].map(({ series, segment, student, ended, nextSegment, hasUpcoming, start: from, end: to, continued, lane, lanes }) => {
-            const label = `${day} · ${clock(from)} às ${clock(to)} · ${student?.name || 'Aluno'}${segment.subject ? ` · ${segment.subject}` : ''}${continued ? ' · continuação' : ''}${ended ? ' · encerrado' : ''}${student?.active === false ? ' · aluno inativo' : ''}`
-            return `<button type="button" class="fixed-slot${ended ? ' is-ended' : ''}${to - from <= 30 ? ' is-short' : ''}${to - from >= 90 ? ' is-tall' : ''}" data-series="${e(series.id)}" aria-label="${e(label)}"
+            const label = `${day} · ${clock(from)} às ${clock(to)} · ${student?.name || 'Aluno'}${segment.subject ? ` · ${segment.subject}` : ''}${continued ? ' · continuação' : ''}${ended ? ' · encerrado' : ''}${student?.active === false ? ' · aluno inativo' : ''}${!ended && !hasUpcoming ? ' · sem próximas aulas vinculadas' : ''}${nextSegment ? ' · mudança futura' : ''}`
+            const location = segment.location === 'online' ? 'Online' : segment.address || 'Presencial'
+            const detail = ended ? 'Encerrado' : student?.active === false ? 'Aluno inativo' : !hasUpcoming ? 'Sem aulas vinculadas' : nextSegment ? 'Mudança futura' : location
+            return `<button type="button" class="fixed-slot${ended ? ' is-ended' : ''}${to - from <= 30 ? ' is-short' : ''}" data-series="${e(series.id)}" aria-label="${e(label)}"
               data-top-px="${offset(from)}" data-height-px="${offset(to) - offset(from)}" data-left-percent="${100 * lane / lanes}" data-width-percent="${100 / lanes}">
-              <strong>${e(clock(from))} – ${e(clock(to))}</strong><span>${e(student?.name || 'Aluno')}</span>
-              ${segment.subject ? `<small class="fixed-subject">${e(segment.subject)}</small>` : ''}
-              <small>${e(segment.location === 'online' ? 'Online' : segment.address || 'Presencial')}</small>
-              ${student?.active === false ? '<small>Aluno inativo</small>' : ''}
-              ${!ended && series.endDate >= ctx.today && !hasUpcoming ? '<small>Sem próximas aulas vinculadas</small>' : ''}
-              ${!ended && series.startDate > reference ? '<small>Início futuro</small>' : ''}
-              ${nextSegment ? `<small>Mudança futura: ${e(days[nextSegment.weekday])}, ${e(nextSegment.time)}</small>` : ''}
-              ${ended ? '<small>Encerrado</small>' : ''}${continued ? '<small>Continuação</small>' : ''}</button>`
+              ${to - from <= 30 ? `<span>${e(clock(from))} · ${e(student?.name || 'Aluno')}</span>` : `<strong>${e(clock(from))} – ${e(clock(to))}</strong><span>${e(student?.name || 'Aluno')}</span><small>${e(detail)}</small>`}</button>`
           }).join('')}
         </div>
         <div class="fixed-free" data-grid-column="${dayIndex + 2}"><span>Disponível</span>${free.length ? free.map(([from, to]) => `<small>${e(clock(from))} – ${e(clock(to))}</small>`).join('') : '<small>Sem faixa livre</small>'}</div>`
@@ -175,14 +172,15 @@ export function renderFixedSchedule(root, ctx) {
   root.innerHTML = `
     <div class="page-actions page-create-actions"><button class="btn subtle" type="button" data-back-agenda>Voltar à agenda</button><button class="btn primary" type="button" data-add-fixed>Nova aula fixa</button></div>
     <section class="card fixed-intro">
-      <div><h2>Semana de alunos fixos</h2><p class="muted">Organize horários e deslocamentos. Para criar um horário, escolha “Aula fixa por semestre” em Nova aula.</p></div>
       <label class="field">Semestre<select data-semester>${options.map(key => `<option value="${e(key)}" ${key === selectedSemester ? 'selected' : ''}>${e(semesterName(key))}</option>`).join('')}</select></label>
     </section>
-    ${visible.length ? '' : `<p class="empty">${records.length ? 'Nenhum horário fixo ativo neste semestre.' : 'Nenhum horário fixo neste semestre. Crie uma aula fixa na agenda para começar.'}</p>`}
+    ${visible.length ? '' : `<p class="empty">${records.length ? 'Nenhum horário fixo ativo neste semestre.' : 'Nenhuma aula fixa neste semestre.'}</p>`}
     ${!pastSemester && entries.some(entry => entry.ended) ? `<label class="checkbox-label fixed-show-ended"><input type="checkbox" data-show-ended ${showEnded ? 'checked' : ''}> Mostrar horários encerrados</label>` : ''}
-    <p class="muted fixed-explanation">Os horários livres usam a disponibilidade atual e os horários mostrados na escala. Datas de início e mudanças futuras, aulas avulsas e tempo de deslocamento não estão incluídos; confira a agenda antes de marcar.</p>
-    <p class="muted fixed-legend">Área clara: horário de atendimento · Cinza: fora da disponibilidade · Deslize para ver os dias.</p>
-    ${weeklyCalendar(ctx, visible, active, reference)}`
+    <div class="fixed-guide"><p class="muted">Horários livres são estimativas. Confira a agenda.</p>
+      <details><summary>Como ler a escala</summary><p class="muted">A área clara mostra a disponibilidade atual; a cinza fica fora dela. A escala não considera aulas avulsas, exceções, datas de início ou fim, mudanças futuras nem deslocamentos.</p></details>
+    </div>
+    <p class="muted fixed-swipe-hint">Deslize para ver os dias →</p>
+    ${weeklyCalendar(ctx, visible, active)}`
   const grid = root.querySelector('.fixed-week')
   grid.style.setProperty('--fixed-height', grid.dataset.calendarHeight + 'px')
   grid.style.setProperty('--fixed-hour', grid.dataset.hourHeight + 'px')
